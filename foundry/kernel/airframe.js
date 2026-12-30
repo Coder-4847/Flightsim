@@ -12,7 +12,7 @@ export const PAL = {
   steel: ['#8d9196', 0.42, 0.85], darksteel: ['#54585d', 0.5, 0.8], titanium: ['#8a8078', 0.45, 0.85], burnt: ['#5b5048', 0.55, 0.8], chrome: ['#dfe3e6', 0.12, 1], alu: ['#b4b8bb', 0.35, 0.9],
   black: ['#141517', 0.6, 0.1], rubber: ['#1a1a1b', 0.92, 0], cove: ['#6d7271', 0.7, 0.2], primer: ['#7d8a58', 0.75, 0.05], white: ['#dcdedd', 0.45, 0.05], bay: ['#d3d6d2', 0.6, 0.05], duct: ['#c9ccca', 0.55, 0.05], darkduct: ['#2c2e30', 0.75, 0.2],
   fan: ['#777b80', 0.32, 0.9], fandark: ['#2f3338', 0.4, 0.6], brake: ['#3b3632', 0.75, 0.5], gold: ['#b08a3c', 0.3, 0.9], red: ['#a3201c', 0.45, 0.05], orange: ['#d2601c', 0.5, 0.05], yellow: ['#d9a514', 0.5, 0.05], green: ['#38553a', 0.6, 0.05], blue: ['#1d3f7a', 0.4, 0.1],
-  seat: ['#33362f', 0.85, 0], fabric: ['#4c5040', 0.95, 0], panel: ['#26292c', 0.7, 0.1], screen: ['#1f5f4a', 0.25, 0, 0.7], helmet: ['#c9cbc8', 0.3, 0.05], visor: ['#15181c', 0.08, 0.7], suit: ['#4d5a3f', 0.9, 0], skin: ['#b98e72', 0.7, 0],
+  flesh: ['#a9765a', 0.7, 0], seat: ['#33362f', 0.85, 0], fabric: ['#4c5040', 0.95, 0], panel: ['#26292c', 0.7, 0.1], screen: ['#1f5f4a', 0.25, 0, 0.7], helmet: ['#c9cbc8', 0.3, 0.05], visor: ['#15181c', 0.08, 0.7], suit: ['#4d5a3f', 0.9, 0], skin: ['#b98e72', 0.7, 0],
   window: ['#10161d', 0.08, 0.5, 1], frame: ['#3f4447', 0.7, 0.4], hot: ['#4a403a', 0.6, 0.7, 0, 1], liner: ['#6b6058', 0.7, 0.3, 0, 1], ceramic: ['#bdb8ad', 0.8, 0, 0, 0.8], carbon: ['#26282a', 0.55, 0.25], hose: ['#202224', 0.6, 0.1], lampglass: ['#cfe0ea', 0.08, 0.4, 0.5], reflector: ['#f2f5f7', 0.1, 1, 0.6],
   lensred: ['#c01818', 0.15, 0.1, 1], lensgreen: ['#0f8a3c', 0.15, 0.1, 1], lenswhite: ['#e8edf0', 0.12, 0.1, 1], tile: ['#1c1d1f', 0.85, 0], exhaustdark: ['#1b1917', 0.8, 0.3, 0, 0.4], glass: ['#9fb4bf', 0.04, 0], goldglass: ['#b99a5a', 0.04, 0.35], darkglass: ['#2a333b', 0.04, 0.2], wood: ['#5f4027', 0.5, 0], propblack: ['#1b1c1e', 0.5, 0.15], propgrey: ['#5a5d60', 0.45, 0.4],
 };
@@ -45,6 +45,9 @@ export class Airframe {
     }
     return W.wing;
   }
+  /** Opening in a painted body: outline in x, y (side) or x, z (top). */
+  hole(comp, poly, { view = 'side', filter } = {}) { (this.holes ??= []).push({ comp, poly, axes: view === 'side' ? [0, 1] : [0, 2], filter: filter ?? (view === 'side' ? (nx, ny, nz) => nz > 0.02 : (nx, ny) => ny > 0) }); }
+  lining(comp, x0, x1, mat = 'fabric', t = 0.018) { (this.linings ??= []).push({ comp, x0, x1, mat, t }); }
   outline(set, proj, pts, kind = 'panel') { this.outlines.push({ set, proj, kind, pts: pts.map((q) => q.map((x) => +x.toFixed(3))) }); }
 
   /**
@@ -63,6 +66,9 @@ export class Airframe {
       const others = Object.entries(c.blend).filter(([n]) => byName[n.replace(/\*$/, '')]).map(([n, k]) => { const q = byName[n.replace(/\*$/, '')]; if (!q) throw new Error(`${this.id}: ${c.name} blends with missing ${n}`); if (n.endsWith('*')) { if (!twins.has(n)) twins.set(n, new Solid(q.solidGeo.clone().mirror())); return { solid: twins.get(n), k }; } return { solid: q.solid, k, cut: q.cut }; });
       blend(c.geo, c.solid, others, { min: (this.o.fineness ?? 0.012) * (process.env.QUICK ? 1.6 : 1), fine: process.env.QUICK ? 3.5 : 5 });
     }
+    // Windows: real openings, with a lining so the cabin has an inside.
+    for (const h of this.holes ?? []) { const c = byName[h.comp]; cutOut(c.geo, h.poly, h.axes, h.filter); }
+    for (const l of this.linings ?? []) { const g = byName[l.comp].geo.clone(); const out = []; for (let t = 0; t < g.i.length; t += 3) { const x = (g.p[g.i[t] * 3] + g.p[g.i[t + 1] * 3] + g.p[g.i[t + 2] * 3]) / 3; if (x < l.x0 && x > l.x1) out.push(g.i[t], g.i[t + 1], g.i[t + 2]); } g.i = out; for (let v = 0; v < g.count; v++) for (let k = 0; k < 3; k++) g.p[v * 3 + k] -= g.n[v * 3 + k] * l.t; this.put('core', l.mat, compact(g.invert()), { pair: true, lod: 1 }); }
     // Bays: cut the skin, line the hole, hang the doors.
     for (const b of this.bays) {
       const side = b.view === 'side'; const axes = side ? [0, 1] : [0, 2]; const dir = b.view === 'top' ? -1 : 1;

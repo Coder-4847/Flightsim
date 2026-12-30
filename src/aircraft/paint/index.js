@@ -2,8 +2,9 @@ import { Sheet } from './sheet.js';
 import { military } from './military.js';
 
 import { special } from './special.js';
+import { airliners } from './airline.js';
 
-const PAINT = { ...military, ...special };
+const PAINT = { ...airliners, ...military, ...special };
 
 /** Paint the sheet of an aircraft in its livery. */
 export function paintSheet(spec, head, size) {

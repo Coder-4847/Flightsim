@@ -49,7 +49,7 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
   }
 
   const TABS = [
-    { id: 'graphics', label: 'Graphics', sections: ['Graphics', 'Resolution and frame rate', 'Sky and weather', 'Lighting', 'World detail', 'Camera effects', 'Picture'] },
+    { id: 'graphics', label: 'Graphics', sections: ['Graphics', 'Resolution and frame rate', 'Sky and weather', 'Lighting', 'World detail', 'World life', 'Camera effects', 'Picture'] },
     { id: 'gameplay', label: 'Gameplay', sections: ['Game', 'Game systems'] },
     { id: 'display', label: 'HUD', sections: ['Display'] },
     { id: 'audio', label: 'Audio', sections: ['Audio'] },

@@ -1,52 +1,22 @@
-import * as THREE from 'three';
 import { forEachHedgePoint, fieldAt, CROP, rnd2 as hash2 } from './fields.js';
-import { getNoiseTexture } from './noiseTexture.js';
-import { applyAtmosphere } from '../scene/atmosphere.js';
-import { Terrain } from './terrainTiles.js';
-import { treeModel } from './treeModels.js';
+import { heightIn } from './tileGrid.js';
 
-// Instanced trees per terrain tile. Woodland placement comes from the same forest mask the terrain
-// shader paints, hedgerows and orchards from the same field lattice, so what you see from afar is
-// where the trees appear up close. Every species has two levels of detail sharing one instance
-// buffer; the scenery switches them by distance.
+// Tree placement per terrain tile. Woodland comes from the same forest mask the terrain shader
+// paints, hedgerows and orchards from the same field lattice, so what you see from afar is where the
+// trees appear up close. The result is one packed array per tile (see TreeBatch.pack); trees.js draws it.
 
-let treeMat = null;
-export function treeMaterial() {
-  if (treeMat) return treeMat;
-  const noise = getNoiseTexture();
-  treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
-  const uniforms = { uNoise: { value: noise }, uSnowT: { value: 0 } };
-  treeMat.userData.uniforms = uniforms;
-  treeMat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTWP;\nuniform sampler2D uNoise; uniform float uSnowT;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          vec2 lp = vTWP.xz * 0.9 + vTWP.y * vec2(0.7, 1.3);
-          float lf = texture2D(uNoise, fract(lp / 6.5)).g;
-          float lf2 = texture2D(uNoise, fract(lp / 1.7 + 0.37)).r;
-          float pixT = max(fwidth(vTWP.x), fwidth(vTWP.z)) + fwidth(vTWP.y);
-          float fade = 1.0 - smoothstep(0.4, 2.5, pixT);
-          diffuseColor.rgb *= 1.0 + fade * ((lf - 0.5) * 0.9 + (lf2 - 0.5) * 0.6);
-        }`);
-    applyAtmosphere(shader);
-  };
-  return treeMat;
-}
+export const TREE_KINDS = ['oak', 'poplar', 'spruce', 'pine', 'birch', 'palm', 'acacia', 'shrub']; // same order as SPECIES
+export const TREE_STRIDE = 8;
+const KIND_INDEX = Object.fromEntries(TREE_KINDS.map((k, i) => [k, i]));
 
-const SPECIES = ['oak', 'poplar', 'spruce', 'pine', 'birch', 'palm', 'acacia', 'shrub'];
-
-/** Collects tree instances from several sources, then builds the meshes for one tile. */
+/** Collects the trees of one tile. */
 export class TreeBatch {
-  constructor(tile, cap = 1800) {
+  constructor(tile, cap = 45000) {
     this.tile = tile;
     this.cap = cap;
-    this.lists = {};
+    this.list = [];
     this.count = 0;
+    this.maxRank = 1;
     this.seed = tile.ix * 7349 + tile.iz * 1931 + tile.level;
   }
 
@@ -54,60 +24,26 @@ export class TreeBatch {
     if (this.count >= this.cap) return false;
     const t = this.tile;
     if (x < t.x0 - 1 || x >= t.x0 + t.size + 1 || z < t.z0 - 1 || z >= t.z0 + t.size + 1) return false;
-    (this.lists[kind] ??= []).push({ x, z, s, rot, tint, y });
+    this.list.push(x, z, s, rot, tint, y ?? NaN, KIND_INDEX[kind]);
     this.count++;
     return true;
   }
 
-  /** Build the meshes. `nearModel` selects which LOD is created first; both share instance data. */
-  finish() {
-    const tile = this.tile;
-    const g = new THREE.Group();
-    g.userData.kind = 'trees';
-    g.userData.sets = [];
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const col = new THREE.Color();
-    const pos = new THREE.Vector3();
-    const scl = new THREE.Vector3();
-    for (const kind of SPECIES) {
-      const list = this.lists[kind];
-      if (!list?.length) continue;
-      // Shuffle (deterministic) so that drawing only the first N spreads thinning evenly.
-      for (let i = list.length - 1; i > 0; i--) {
-        const j = Math.floor(hash2(i, this.seed, 41) * (i + 1));
-        const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
-      }
-      const model = treeModel(kind);
-      const near = new THREE.InstancedMesh(model.near, treeMaterial(), list.length);
-      near.userData.ownGeometry = false;
-      list.forEach((it, k) => {
-        const y = it.y ?? Terrain.heightIn(tile, it.x, it.z);
-        q.setFromAxisAngle(up, it.rot);
-        pos.set(it.x, y - 0.25, it.z);
-        scl.set(it.s * (0.9 + 0.2 * ((it.tint * 7.3) % 1)), it.s, it.s * (0.9 + 0.2 * ((it.tint * 3.1) % 1)));
-        m.compose(pos, q, scl);
-        near.setMatrixAt(k, m);
-        col.setRGB(0.82 + 0.38 * it.tint, 0.85 + 0.3 * ((it.tint * 5.7) % 1), 0.8 + 0.25 * ((it.tint * 2.3) % 1));
-        near.setColorAt(k, col);
-      });
-      near.instanceMatrix.needsUpdate = true;
-      near.instanceColor.needsUpdate = true;
-      near.computeBoundingSphere();
-      const mid = new THREE.InstancedMesh(model.mid, treeMaterial(), list.length);
-      mid.userData.ownGeometry = false;
-      mid.instanceMatrix = near.instanceMatrix;
-      mid.instanceColor = near.instanceColor;
-      mid.boundingSphere = near.boundingSphere;
-      near.castShadow = mid.castShadow = true;
-      near.receiveShadow = mid.receiveShadow = true;
-      near.userData.shadowSet = mid.userData.shadowSet = true;
-      near.visible = false;
-      g.add(near, mid);
-      g.userData.sets.push({ near, mid, n: list.length });
+  /** Float32Array of x, y, z, size, rotation, tint, kind, rank; x and z relative to the tile centre. Shuffled: rank rises with the index, so drawing the first part thins the wood evenly. */
+  pack() {
+    const n = this.count;
+    if (!n) return null;
+    const order = new Uint32Array(n);
+    for (let i = 0; i < n; i++) order[i] = i;
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(hash2(i, this.seed, 41) * (i + 1)); const q = order[i]; order[i] = order[j]; order[j] = q; }
+    const out = new Float32Array(n * TREE_STRIDE);
+    const L = this.list;
+    for (let k = 0; k < n; k++) {
+      const o = order[k] * 7;
+      const y = Number.isNaN(L[o + 5]) ? heightIn(this.tile, L[o], L[o + 1]) : L[o + 5];
+      out.set([L[o] - this.tile.cx, y - 0.2, L[o + 1] - this.tile.cz, L[o + 2], L[o + 3], L[o + 4], L[o + 6], (this.maxRank * k) / n], k * TREE_STRIDE);
     }
-    return g.userData.sets.length ? g : null;
+    return out;
   }
 }
 
@@ -125,16 +61,19 @@ const mask = {};
 
 /**
  * Add the woodland, scrub, hedgerow and orchard trees of a tile to `batch`.
- * `density` (0..1) scales how many trees are made (graphics quality).
+ * `treeSpacing` is the distance between woodland trees in metres, `density` thins scrub and hedges.
  */
-export function addVegetation(batch, tile, map, zones, clear, density = 1) {
+export function addVegetation(batch, tile, map, zones, clear, { density = 1, treeSpacing = 12 } = {}) {
   const biome = map.cfg.biome;
   const seed = map.cfg.seed;
+  const farmland = biome === 'grass' || biome === 'coast';
   const lvl0 = tile.level === 0;
-  const spacing = lvl0 ? 22 : 44;
-  const grow = lvl0 ? 1 : 1.7;
+  // Farther tiles only ever show the few trees that survive distance thinning, so fewer are made.
+  const spacing = lvl0 ? treeSpacing : 30;
+  if (!lvl0) batch.maxRank = Math.min(1, (treeSpacing / spacing) ** 2);
+  const grow = 1;
   const n = Math.floor(tile.size / spacing);
-  const gstep = 6;
+  const gstep = Math.max(1, Math.round(66 / spacing));
   const gn = Math.ceil(n / gstep) + 1;
   const gridF = new Float32Array(gn * gn);
   const gridS = new Float32Array(gn * gn); // scrub (desert) / secondary mask
@@ -144,14 +83,14 @@ export function addVegetation(batch, tile, map, zones, clear, density = 1) {
     for (let gi = 0; gi < gn; gi++) {
       const x = tile.x0 + gi * gstep * spacing;
       const z = tile.z0 + gj * gstep * spacing;
-      const h = Terrain.heightIn(tile, x, z);
+      const h = heightIn(tile, x, z);
       const e = 20;
-      const slope = Math.hypot(Terrain.heightIn(tile, x + e, z) - Terrain.heightIn(tile, x - e, z), Terrain.heightIn(tile, x, z + e) - Terrain.heightIn(tile, x, z - e)) / (2 * e);
+      const slope = Math.hypot(heightIn(tile, x + e, z) - heightIn(tile, x - e, z), heightIn(tile, x, z + e) - heightIn(tile, x, z - e)) / (2 * e);
       zones.sample(x, z, h, slope, mask);
       gridF[gj * gn + gi] = mask.forest;
       gridS[gj * gn + gi] = biome === 'desert' ? mask.a3 : biome === 'snow' ? mask.urban : mask.farm;
       gridA[gj * gn + gi] = mask.a1;
-      if (mask.forest > 0.02 || (biome === 'desert' && mask.a3 > 0.08) || (biome === 'grass' && mask.farm > 0.3)) any = true;
+      if (mask.forest > 0.02 || (biome === 'desert' && mask.a3 > 0.08) || (farmland && mask.farm > 0.3)) any = true;
     }
   }
   if (!any) return;
@@ -164,6 +103,7 @@ export function addVegetation(batch, tile, map, zones, clear, density = 1) {
   const pickWood = (x, z, h, r, f) => {
     if (biome === 'snow') return h > 1250 ? (r < 0.55 ? 'spruce' : 'pine') : h < 1000 && r > 0.7 ? 'birch' : r < 0.7 ? 'spruce' : 'pine';
     if (biome === 'desert') return r < 0.8 ? 'palm' : 'acacia';
+    if (biome === 'coast') return h < 26 ? (r < 0.8 ? 'palm' : 'shrub') : h > 620 ? (r < 0.6 ? 'pine' : 'oak') : r < 0.13 ? 'palm' : r < 0.17 ? 'poplar' : r < 0.24 ? 'acacia' : 'oak';
     const hill = h > 380 ? 0.6 : 0.12;
     return r < hill ? 'spruce' : r < hill + 0.04 ? 'poplar' : 'oak';
   };
@@ -177,16 +117,16 @@ export function addVegetation(batch, tile, map, zones, clear, density = 1) {
       if (f > 0.12) {
         const clump = hashNoise(x, z, 46, seed + 9);
         const fs = Math.min(1, Math.max(0, (f - 0.12) / 0.5));
-        const p = (fs * fs * (3 - 2 * fs)) * (0.45 + 0.9 * clump) * density;
-        if (hash2(wi, wj, seed) < p * (lvl0 ? 0.95 : 0.8) && clear.free(x, z, 6)) {
-          const h = Terrain.heightIn(tile, x, z);
+        const p = (fs * fs * (3 - 2 * fs)) * (0.62 + 0.75 * clump);
+        if (hash2(wi, wj, seed) < p && clear.free(x, z, 6)) {
+          const h = heightIn(tile, x, z);
           const kind = pickWood(x, z, h, hash2(wi, wj, seed + 6), f);
-          batch.add(kind, x, z, (0.7 + hash2(wi, wj, seed + 3) * 0.75) * grow * (kind === 'palm' ? 0.9 : 1), hash2(wi, wj, seed + 4) * 6.28, hash2(wi, wj, seed + 5));
+          batch.add(kind, x, z, (0.72 + hash2(wi, wj, seed + 3) * 0.6) * grow * (kind === 'palm' ? 0.95 : 1), hash2(wi, wj, seed + 4) * 6.28, hash2(wi, wj, seed + 5));
         }
       }
       if (biome === 'desert') {
         const sc = bil(gridS, i, j);
-        if (sc > 0.08 && hash2(wi, wj, seed + 21) < sc * 0.85 * density * (lvl0 ? 1 : 0.6) && clear.free(x, z, 5)) {
+        if (sc > 0.08 && hash2(wi, wj, seed + 21) < sc * 0.5 * density * Math.min(1, (spacing / 22) ** 2) && clear.free(x, z, 5)) {
           const wad = bil(gridA, i, j);
           const kind = wad > 0.2 && hash2(wi, wj, seed + 22) < 0.12 ? 'acacia' : 'shrub';
           batch.add(kind, x, z, (kind === 'shrub' ? 0.6 + hash2(wi, wj, seed + 23) * 0.9 : 0.8 + hash2(wi, wj, seed + 23) * 0.5) * grow, hash2(wi, wj, seed + 24) * 6.28, hash2(wi, wj, seed + 25));
@@ -194,7 +134,7 @@ export function addVegetation(batch, tile, map, zones, clear, density = 1) {
       }
     }
   }
-  if (biome === 'grass' && lvl0) addFarmTrees(batch, tile, map, zones, clear, density);
+  if (farmland && lvl0) addFarmTrees(batch, tile, map, zones, clear, density);
 }
 
 function addFarmTrees(batch, tile, map, zones, clear, density) {
@@ -206,7 +146,7 @@ function addFarmTrees(batch, tile, map, zones, clear, density) {
     if (kind !== 0) return;
     const r = hash2(Math.round(x), Math.round(z), seed + 31);
     if (r > 0.5 * density) return;
-    const h = Terrain.heightIn(tile, x, z);
+    const h = heightIn(tile, x, z);
     zones.sample(x, z, h, 0.03, out);
     if (out.farm < 0.45 || !clear.free(x + 0.001, z, 4)) return;
     const pick = hash2(k, Math.round(x * 3), seed + 32);
@@ -231,7 +171,7 @@ function addFarmTrees(batch, tile, map, zones, clear, density) {
           const wz = r.sin * qx + r.cos * qy;
           if (wx < x0 || wx >= x1 || wz < z0 || wz >= z1) continue;
           if (fieldAt(wx, wz, {}).crop !== CROP.ORCHARD) continue;
-          const hh = Terrain.heightIn(tile, wx, wz);
+          const hh = heightIn(tile, wx, wz);
           zones.sample(wx, wz, hh, 0.03, out);
           if (out.farm < 0.4 || !clear.free(wx, wz, 3)) continue;
           if (hash2(Math.round(wx * 2), Math.round(wz * 2), seed + 41) > density) continue;

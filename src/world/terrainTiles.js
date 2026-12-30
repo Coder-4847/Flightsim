@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import { MAP_HALF } from './maps.js';
+import { BASE_SIZE, heightIn, sampleGrid } from './tileGrid.js';
 
-// Quadtree level-of-detail terrain. Every tile is a (N+1)x(N+1) grid with skirts, so a tile of
-// any size has the same triangle count: LOD level L covers 2^L times the area at 2^L times the
-// vertex spacing. Tiles are built on demand from the height function and cached.
+// Quadtree level-of-detail terrain. Every tile is a (N+1)x(N+1) grid with skirts: LOD level L covers
+// 2^L times the area at 2^L times the vertex spacing. The height samples come from the world workers
+// (tileGrid.js); this file picks the tiles, builds the meshes and caches them.
 
-const SEGMENTS = 32;
-const BASE_SIZE = 1536; // level 0 tile edge, metres (vertex spacing 48 m)
 const MAX_LEVEL = 5; // 64 km tiles at the top
-const SPLIT_FACTOR = 2.2; // split a tile when the camera is closer than size * factor
-const NORMAL_EPS = BASE_SIZE / SEGMENTS; // metres: normals are always taken over +/- this distance
 const LIMIT = 90000; // no tiles beyond this distance from the map centre
 
 function buildIndex(n) {
@@ -42,7 +39,13 @@ function buildIndex(n) {
 }
 
 export class Terrain {
-  constructor(map, material, scene) {
+  /** opts: `pool` (WorldPool), `split` (tiles split when closer than size * split), `seg` / `segNear` (cells per tile edge, far and level 0). */
+  constructor(map, material, scene, opts = {}) {
+    this.pool = opts.pool ?? null;
+    this.split = opts.split ?? 2.2;
+    this.seg = opts.seg ?? 32;
+    this.segNear = opts.segNear ?? 32;
+    this.waiting = new Set();
     this.map = map;
     this.hf = map.hf;
     this.material = material;
@@ -50,7 +53,7 @@ export class Terrain {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.tiles = new Map();
-    this.index = new THREE.BufferAttribute(buildIndex(SEGMENTS), 1);
+    this.index = new Map();
     this.frame = 0;
     this.pendingBuilds = 1;
     this.visible = new Set();
@@ -96,7 +99,7 @@ export class Terrain {
       const dz = Math.max(Math.abs(cam.z - c.z) - c.size / 2, 0);
       const dy = Math.max(cam.y - ground - 250, 0);
       const dist = Math.hypot(dx, dz, dy);
-      if (n.level > 0 && dist < c.size * SPLIT_FACTOR) {
+      if (n.level > 0 && dist < c.size * this.split) {
         const l = n.level - 1;
         for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) visit({ level: l, ix: n.ix * 2 + a, iz: n.iz * 2 + b });
       } else leaves.push(n);
@@ -105,71 +108,44 @@ export class Terrain {
     return leaves;
   }
 
-  /** Height at (x, z) from a tile's own sample grid (matches its mesh; no function evaluation). */
-  static heightIn(tile, x, z) {
-    const fx = (x - tile.x0) / tile.step + 1;
-    const fz = (z - tile.z0) / tile.step + 1;
-    const i = Math.max(0, Math.min(tile.border - 2, Math.floor(fx)));
-    const j = Math.max(0, Math.min(tile.border - 2, Math.floor(fz)));
-    const tx = Math.max(0, Math.min(1, fx - i));
-    const tz = Math.max(0, Math.min(1, fz - j));
-    const b = tile.border;
-    const h00 = tile.heights[j * b + i];
-    const h10 = tile.heights[j * b + i + 1];
-    const h01 = tile.heights[(j + 1) * b + i];
-    const h11 = tile.heights[(j + 1) * b + i + 1];
-    return h00 * (1 - tx) * (1 - tz) + h10 * tx * (1 - tz) + h01 * (1 - tx) * tz + h11 * tx * tz;
+  static heightIn(tile, x, z) { return heightIn(tile, x, z); }
+
+  /** Height of the drawn ground at (x, z): the finest built tile there, or the exact height function. */
+  groundAt(x, z) {
+    for (let l = 0; l <= 2; l++) {
+      const size = BASE_SIZE * 2 ** l;
+      const t = this.tiles.get(Terrain.key(l, Math.floor(x / size), Math.floor(z / size)));
+      if (t && this.visible.has(t)) return heightIn(t, x, z);
+    }
+    return this.hf.height(x, z);
   }
 
-  /** Build a tile mesh from the height function. Returns the tile record. */
-  build(n) {
-    const size = BASE_SIZE * 2 ** n.level;
-    const x0 = n.ix * size;
-    const z0 = n.iz * size;
-    const row = SEGMENTS + 1;
-    const step = size / SEGMENTS;
-    const border = row + 2;
-    const heights = new Float32Array(border * border);
-    for (let j = -1; j <= SEGMENTS + 1; j++) {
-      for (let i = -1; i <= SEGMENTS + 1; i++) heights[(j + 1) * border + (i + 1)] = this.hf.height(x0 + i * step, z0 + j * step);
-    }
+  #indexFor(seg) {
+    if (!this.index.has(seg)) this.index.set(seg, new THREE.BufferAttribute(buildIndex(seg), 1));
+    return this.index.get(seg);
+  }
+
+  segments(n) { return n.level === 0 ? this.segNear : this.seg; }
+
+  /** Build a tile on the spot (used where nothing covers the ground yet). */
+  build(n) { return this.#adopt(sampleGrid(this.hf, n, this.segments(n))); }
+
+  /** Turn height samples into a tile mesh and register it. */
+  #adopt(grid) {
+    const { seg, size, step, border, heights, x0, z0, cx, cz, minY, maxY } = grid;
+    const row = seg + 1;
     const gridCount = row * row;
     const skirtCount = 4 * row;
     const positions = new Float32Array((gridCount + skirtCount) * 3);
     const normals = new Float32Array((gridCount + skirtCount) * 3);
-    const cx = x0 + size / 2;
-    const cz = z0 + size / 2;
+    normals.set(grid.normals);
     const skirtDepth = Math.max(40, step * 1.6);
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let j = 0; j <= SEGMENTS; j++) {
-      for (let i = 0; i <= SEGMENTS; i++) {
-        const h = heights[(j + 1) * border + (i + 1)];
+    for (let j = 0; j <= seg; j++) {
+      for (let i = 0; i <= seg; i++) {
         const k = (j * row + i) * 3;
         positions[k] = x0 + i * step - cx;
-        positions[k + 1] = h;
+        positions[k + 1] = heights[(j + 1) * border + (i + 1)];
         positions[k + 2] = z0 + j * step - cz;
-        // Normals use forward differences over a fixed 48 m baseline at every LOD, so neighbouring
-        // tiles of different resolution shade identically along their shared edge.
-        let hx;
-        let hz;
-        const run = NORMAL_EPS;
-        if (step <= NORMAL_EPS * 1.01) {
-          const h0 = heights[(j + 1) * border + (i + 1)];
-          hx = heights[(j + 1) * border + (i + 2)] - h0;
-          hz = heights[(j + 2) * border + (i + 1)] - h0;
-        } else {
-          const wx = x0 + i * step;
-          const wz = z0 + j * step;
-          hx = this.hf.height(wx + NORMAL_EPS, wz) - h;
-          hz = this.hf.height(wx, wz + NORMAL_EPS) - h;
-        }
-        const inv = 1 / Math.hypot(hx, run, hz);
-        normals[k] = -hx * inv;
-        normals[k + 1] = run * inv;
-        normals[k + 2] = -hz * inv;
-        if (h < minY) minY = h;
-        if (h > maxY) maxY = h;
       }
     }
     // Skirts duplicate the edge vertices, dropped down, with the same normal.
@@ -180,16 +156,16 @@ export class Terrain {
       positions[d + 2] = positions[src * 3 + 2];
       normals[d] = normals[src * 3]; normals[d + 1] = normals[src * 3 + 1]; normals[d + 2] = normals[src * 3 + 2];
     };
-    for (let i = 0; i <= SEGMENTS; i++) {
+    for (let i = 0; i <= seg; i++) {
       copyDown(i, i);
-      copyDown(row + i, SEGMENTS * row + i);
+      copyDown(row + i, seg * row + i);
       copyDown(2 * row + i, i * row);
-      copyDown(3 * row + i, i * row + SEGMENTS);
+      copyDown(3 * row + i, i * row + seg);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    geo.setIndex(this.index);
+    geo.setIndex(this.#indexFor(seg));
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(-size / 2, minY - skirtDepth, -size / 2), new THREE.Vector3(size / 2, maxY, size / 2));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (minY + maxY) / 2, 0), Math.hypot(size / 2, size / 2, (maxY - minY) / 2 + skirtDepth));
     const mesh = new THREE.Mesh(geo, this.material);
@@ -197,11 +173,8 @@ export class Terrain {
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     mesh.receiveShadow = true;
-    mesh.castShadow = n.level <= 1;
-    const tile = {
-      ...n, key: Terrain.key(n.level, n.ix, n.iz), mesh, size, cx, cz, minY, maxY, lastUsed: this.frame, decor: null, built: true,
-      heights, step, x0, z0, border,
-    };
+    mesh.castShadow = grid.level <= 1;
+    const tile = { ...grid, normals: null, key: Terrain.key(grid.level, grid.ix, grid.iz), mesh, lastUsed: this.frame, decor: null, built: true };
     this.tiles.set(tile.key, tile);
     this.onTileBuilt?.(tile);
     return tile;
@@ -240,15 +213,19 @@ export class Terrain {
     }
     need.sort((p, q) => p.dist - q.dist);
     let built = 0;
-    const started = performance.now();
+    const cap = this.pool ? this.pool.size * (this.loading ? 4 : 2) : 0;
     for (const item of need) {
-      // One tile costs 15-30 ms on a slow CPU: never start a second one in a frame that has already spent its share
-      // (the loading screen passes a bigger budget and is not time-boxed).
-      if (built >= budget || (budget <= this.buildsPerFrame && built > 0 && performance.now() - started > 6)) break;
       const key = Terrain.key(item.n.level, item.n.ix, item.n.iz);
-      if (this.tiles.has(key)) continue;
-      this.build(item.n);
-      built++;
+      if (this.tiles.has(key) || this.waiting.has(key)) continue;
+      if (this.pool && (item.covered || this.loading)) {
+        if (this.waiting.size >= cap) break;
+        this.waiting.add(key);
+        this.pool.run({ type: 'grid', node: item.n, seg: this.segments(item.n) }).then((g) => { this.waiting.delete(key); if (!this.disposed && !this.tiles.has(key)) this.#adopt(g); }, () => this.waiting.delete(key));
+      } else {
+        if (built >= budget) break;
+        this.build(item.n);
+        built++;
+      }
     }
     // A built tile is dropped while any of its ancestors is also being shown as a fallback.
     for (const tile of [...show]) {
@@ -272,7 +249,7 @@ export class Terrain {
   }
 
   #trim() {
-    if (this.tiles.size < 420) return;
+    if (this.tiles.size < 460) return;
     for (const [key, tile] of this.tiles) {
       // Coarse tiles (level 2 and up) stay cached: they are the stand-ins that cover a hole while a finer tile is built.
       if (tile.level < 2 && this.frame - tile.lastUsed > 900 && !this.visible.has(tile)) {
@@ -287,14 +264,24 @@ export class Terrain {
   async prepare(cam, onProgress = () => {}) {
     let pending = 1;
     let first = 0;
+    this.loading = true;
     while (pending > 0) {
       pending = this.update(cam, 6);
       if (!first) first = pending + 1;
       onProgress(1 - pending / first);
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, this.pool ? 4 : 0));
     }
+    this.loading = false;
+    this.lastSelectCam = null;
+    this.pendingBuilds = 1;
     this.update(cam, 6);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.group.removeFromParent();
+    this.tiles.forEach((t) => t.mesh.geometry.dispose());
   }
 }
 
-export { BASE_SIZE, MAP_HALF };
+export { MAP_HALF };

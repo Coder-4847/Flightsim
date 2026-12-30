@@ -15,7 +15,17 @@ function makeEnv(map) {
   const inLake = (x, z, k = 1.25) => map.lakes.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius * 1.4 && lakeD(l, x - l.x, z - l.z) < k);
   const inAirport = (x, z, extra = 0) => map.airports.some((a, i) => Math.hypot(x - a.x, z - a.z) < reaches[i] + extra);
   const airportDist = (x, z) => Math.min(...map.airports.map((a) => Math.hypot(x - a.x, z - a.z) - airportReach(a)));
-  return { inLake, inAirport, airportDist };
+  const shore = map.hf.shore ?? (() => 1e9);
+  /** Longest stretch of open sea on the straight line a-b, in metres. */
+  const seaGap = (a, b) => {
+    if (!map.hf.shore) return 0;
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const n = Math.ceil(L / 150);
+    let run = 0; let worst = 0;
+    for (let i = 0; i <= n; i++) { const t = i / n; if (shore(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) < 0) { run += L / n; if (run > worst) worst = run; } else run = 0; }
+    return worst;
+  };
+  return { inLake, inAirport, airportDist, shore, seaGap };
 }
 
 /**
@@ -41,6 +51,8 @@ function route(map, env, a, b, rng, { step = 150, amp = 0, slopeWeight = 1, rela
     c += slopeWeight * (Math.abs(h - H(prev.x, prev.z)) + Math.abs(h - H(next.x, next.z)));
     if (env.inLake(p.x, p.z, 1.3)) c += 4000;
     if (env.inAirport(p.x, p.z)) c += 4000;
+    const sea = 90 - env.shore(p.x, p.z);
+    if (sea > 0) c += Math.min(260, sea);
     if (map.rivers) { const r = map.rivers.nearest(p.x, p.z); if (r.dist < r.w * 1.3) c += 40; }
     return c;
   };
@@ -128,12 +140,19 @@ export function generateInfrastructure(map, seed) {
   const have = new Set();
   const inTree = [0];
   const rest = new Set(nodes.map((_, i) => i).filter((i) => i > 0));
-  const d = (i, j) => Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
+  // Islands further apart than a long bridge can span stay unconnected.
+  const BRIDGE = 6200;
+  const far = new Map();
+  const d = (i, j) => {
+    const k = key(i, j);
+    if (!far.has(k)) far.set(k, Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z) + (biome === 'coast' ? (env.seaGap(nodes[i], nodes[j]) > BRIDGE ? 1e6 : env.seaGap(nodes[i], nodes[j]) * 2) : 0));
+    return far.get(k);
+  };
   while (rest.size) {
     let best = null;
     for (const i of inTree) for (const j of rest) { const dd = d(i, j); if (!best || dd < best.d) best = { i, j, d: dd }; }
     inTree.push(best.j); rest.delete(best.j);
-    edges.push(best); have.add(key(best.i, best.j));
+    if (best.d < 1e6) { edges.push(best); have.add(key(best.i, best.j)); }
   }
   // Loops: connect every node to its second-nearest neighbour when that is not yet linked.
   nodes.forEach((n, i) => {
@@ -169,7 +188,9 @@ export function generateInfrastructure(map, seed) {
       for (const a of done) for (const b of left) { const dd = Math.hypot(a.x - b.x, a.z - b.z); if (!best || dd < best.d) best = { a, b, d: dd }; }
       left.splice(left.indexOf(best.b), 1); done.push(best.b);
       if (biome === 'desert' && rails.length >= 2) continue;
+      if (env.seaGap(best.a, best.b) > 0) continue;
       const pts = trim(route(map, env, best.a, best.b, rng, { step: 200, amp: 250, slopeWeight: 4, relax: 6 }), best.a, best.b);
+      if (pts.some((p) => env.shore(p.x, p.z) < 60)) continue;
       if (pts.length < 3) continue;
       rails.push({ points: pts, width: 7, type: 'rail' });
       for (const [p, c] of [[pts[0], best.a], [pts[pts.length - 1], best.b]]) {
@@ -182,7 +203,7 @@ export function generateInfrastructure(map, seed) {
   // ---- point features ----------------------------------------------------------------------------------------
   const free = (x, z, o = {}) => {
     if (Math.abs(x) > HALF_USABLE || Math.abs(z) > HALF_USABLE) return false;
-    if (env.inLake(x, z, 1.5) || env.airportDist(x, z) < (o.airport ?? 2500)) return false;
+    if (env.shore(x, z) < 180 || env.inLake(x, z, 1.5) || env.airportDist(x, z) < (o.airport ?? 2500)) return false;
     for (const c of cities) if (Math.hypot(x - c.x, z - c.z) < c.radius * 1.15 + (o.city ?? 500)) return false;
     return true;
   };
@@ -202,7 +223,7 @@ export function generateInfrastructure(map, seed) {
 
   // Wind farms: on rises with gentle ground, rows across the prevailing wind.
   const windFarms = [];
-  const nWind = biome === 'grass' ? 3 : biome === 'snow' ? 1 : 2;
+  const nWind = (biome === 'grass' || biome === 'coast') ? 3 : biome === 'snow' ? 1 : 2;
   const rise = (x, z) => hf.carved(x, z) - (hf.carved(x + 1200, z) + hf.carved(x - 1200, z) + hf.carved(x, z + 1200) + hf.carved(x, z - 1200)) / 4;
   const cand = searchSites(40, (x, z) => (slopeAt(x, z) < 0.1 ? { score: rise(x, z) } : null), { airport: 4500, city: 1200, spacing: 3000 });
   cand.sort((p, q) => q.score - p.score);
@@ -223,7 +244,7 @@ export function generateInfrastructure(map, seed) {
 
   // Solar farms on flat land.
   const solarFarms = [];
-  const nSolar = biome === 'desert' ? 3 : biome === 'grass' ? 2 : 0;
+  const nSolar = biome === 'desert' ? 3 : (biome === 'grass' || biome === 'coast') ? 2 : 0;
   for (const s of searchSites(nSolar, (x, z) => (slopeAt(x, z) < 0.02 && slopeAt(x + 300, z + 200) < 0.025 ? { yaw: 0 } : null), { airport: 3000, city: 900, spacing: 9000 })) {
     solarFarms.push({ x: s.x, z: s.z, w: 520, d: 340, rowSpacing: 11 });
   }
@@ -231,7 +252,7 @@ export function generateInfrastructure(map, seed) {
   // Quarries on hillsides (grass and desert).
   const quarries = [];
   if (biome !== 'snow') {
-    for (const q of searchSites(biome === 'grass' ? 2 : 1, (x, z) => { const sl = slopeAt(x, z); return sl > 0.06 && sl < 0.2 ? { r: rng.range(230, 330), depth: rng.range(22, 34) } : null; }, { airport: 4000, city: 1500, spacing: 12000 })) quarries.push(q);
+    for (const q of searchSites((biome === 'grass' || biome === 'coast') ? 2 : 1, (x, z) => { const sl = slopeAt(x, z); return sl > 0.06 && sl < 0.2 ? { r: rng.range(230, 330), depth: rng.range(22, 34) } : null; }, { airport: 4000, city: 1500, spacing: 12000 })) quarries.push(q);
   }
 
   // Ski lifts and runs above the snow-map towns.
@@ -326,7 +347,7 @@ export function generateInfrastructure(map, seed) {
       }
       const last = pts[pts.length - 1];
       towers.push({ x: last.x, z: last.z, yaw: towers.length ? towers[towers.length - 1].yaw : 0 });
-      power.push({ points: pts, towers: towers.filter((t) => !env.inLake(t.x, t.z, 1.15) && !env.inAirport(t.x, t.z, 100)) });
+      power.push({ points: pts, towers: towers.filter((t) => env.shore(t.x, t.z) > 30 && !env.inLake(t.x, t.z, 1.15) && !env.inAirport(t.x, t.z, 100)) });
     }
   }
 
@@ -338,5 +359,37 @@ export function generateInfrastructure(map, seed) {
     }
   }
 
-  return { stadium, roads, rails, stations, power, substations, pipelines, windFarms, solarFarms, quarries, skiLifts, skiRuns, harbours, masts };
+  // Sea map: the cargo port and marina of the big city, lighthouses on the headlands, resort piers.
+  const ports = [];
+  const lighthouses = [];
+  if (map.hf.shore) {
+    const shore = env.shore;
+    /** Walk from (x, z) in direction a until the water; returns the shoreline point. */
+    const toSea = (x, z, a, max) => {
+      for (let r = 0; r < max; r += 30) { const px = x + Math.cos(a) * r; const pz = z + Math.sin(a) * r; if (shore(px, pz) < 0) return { x: px, z: pz, r }; }
+      return null;
+    };
+    const normal = (p) => { const e = 120; const gx = shore(p.x + e, p.z) - shore(p.x - e, p.z); const gz = shore(p.x, p.z + e) - shore(p.x, p.z - e); const l = Math.hypot(gx, gz) || 1; return { nx: -gx / l, nz: -gz / l }; };
+    for (const c of [major, ...towns].filter(Boolean)) {
+      const kinds = c.kind === 'major' ? ['cargo', 'marina', 'pier'] : ['marina', 'pier'];
+      const hits = [];
+      for (let i = 0; i < 48; i++) { const h = toSea(c.x, c.z, (i / 48) * Math.PI * 2, c.radius * 1.25); if (h && !env.inAirport(h.x, h.z, 500)) hits.push(h); }
+      hits.sort((p, q) => p.r - q.r);
+      for (const kind of kinds) {
+        const h = hits.find((q) => !ports.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < (kind === 'cargo' || o.kind === 'cargo' ? 1700 : 800)));
+        if (h) ports.push({ kind, x: h.x, z: h.z, ...normal(h), city: c.name });
+      }
+    }
+    for (let tries = 0; tries < 4000 && lighthouses.length < 9; tries++) {
+      const x = rng.range(-HALF_USABLE, HALF_USABLE); const z = rng.range(-HALF_USABLE, HALF_USABLE);
+      const L = shore(x, z);
+      if (L < 35 || L > 90 || env.airportDist(x, z) < 900) continue;
+      let sea = 0;
+      for (let i = 0; i < 12; i++) if (shore(x + Math.cos(i * 0.5236) * 420, z + Math.sin(i * 0.5236) * 420) < 0) sea++;
+      if (sea < 7 || lighthouses.some((l) => Math.hypot(l.x - x, l.z - z) < 5500) || cities.some((c) => Math.hypot(c.x - x, c.z - z) < c.radius * 0.8)) continue;
+      lighthouses.push({ x, z });
+    }
+  }
+
+  return { ports, lighthouses, stadium, roads, rails, stations, power, substations, pipelines, windFarms, solarFarms, quarries, skiLifts, skiRuns, harbours, masts };
 }

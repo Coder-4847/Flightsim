@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { atmosphere, ATMO_GLSL } from '../scene/atmosphere.js';
+import { atmosphere, ATMO_GLSL, depthBias } from '../scene/atmosphere.js';
+import { MAP_HALF } from './maps.js';
 import { getNoiseTexture } from './noiseTexture.js';
 import { lakeFactor } from './lakeShape.js';
 
 // Lakes (irregular discs at their water level) and river ribbons. One shader draws all water: wind
 // driven ripple normals from the shared noise texture, Fresnel reflection of the real sky model plus
 // sun glints, depth-dependent body colour, shore foam and breaking wave crests. Frozen lakes use
-// the same mesh with an ice look (snow patches, cracks, a blurred reflection).
+// the same mesh with an ice look (snow patches, cracks, a blurred reflection). The sea is a disc that
+// follows the camera; its colour, reefs, breakers and foam come from the depth of the sea floor.
 
 const VERT = /* glsl */ `
 attribute vec2 aW; // x: 0 centre .. 1 shore (lakes) or across -1..1 (rivers); y: along-river distance
@@ -28,9 +30,11 @@ const FRAG = /* glsl */ `
 ${ATMO_GLSL}
 uniform sampler2D uNoise;
 uniform float uTime; uniform float uWind; uniform float uFrozen; uniform float uRiver; uniform float uLight; uniform float uRain;
+uniform float uSea; uniform sampler2D uGround; uniform float uMapHalf;
 uniform vec3 uLightDir; uniform vec3 uLightCol; uniform vec3 uShallow; uniform vec3 uDeep;
 varying vec3 vWP; varying vec2 vW;
-vec4 tx(vec2 p, float P){ return texture2D(uNoise, mod(p, P) / P); }
+// Explicit derivatives: the wrap would otherwise pick a tiny mip level along the repeat lines.
+vec4 tx(vec2 p, float P){ return textureGrad(uNoise, mod(p, P) / P, dFdx(p) / P, dFdy(p) / P); }
 vec2 gradAt(vec2 p, float P){ return (tx(p, P).ba - 0.5) * 0.102 * (512.0 / P); }
 void main() {
   #include <logdepthbuf_fragment>
@@ -49,6 +53,11 @@ void main() {
   g += gradAt(p * 1.0 + t2 - flow * uTime * 0.9, 11.0) * 0.050 * (1.0 - smoothstep(2.0, 14.0, pix));
   g += gradAt(p + t1 * 2.0, 38.0) * 0.18 * (1.0 - smoothstep(6.0, 60.0, pix));
   g += gradAt(p - t2 * 3.0, 140.0) * 0.5 * (1.0 - smoothstep(20.0, 200.0, pix));
+  if (uSea > 0.5) {
+    g += gradAt(p + vec2(-3.1, 2.2) * uTime, 390.0) * 0.8 * (1.0 - smoothstep(40.0, 400.0, pix));
+    // Gusts and currents: patches of rougher and calmer water.
+    g *= 0.55 + 0.9 * smoothstep(0.3, 0.7, tx(p + vec2(uTime * 1.5, 0.0), 5200.0).r);
+  }
   g *= amp;
   vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
   float cosV = clamp(dot(N, V), 0.0, 1.0);
@@ -62,6 +71,25 @@ void main() {
   float k = 1.0 - exp(-depth * 0.22);
   vec3 body = mix(uShallow, uDeep, k);
   float turb = tx(p * 0.7, 211.0).g;
+  float seaFoam = 0.0;
+  if (uSea > 0.5) {
+    vec2 e = abs(p) / uMapHalf;
+    float ground = texture2D(uGround, clamp(p / (2.0 * uMapHalf) + 0.5, 0.0, 1.0)).r;
+    float far = smoothstep(0.985, 1.0, max(e.x, e.y));
+    depth = mix(max(0.0, -ground), 80.0, far);
+    // Looking down a clear column of water: sand, then turquoise, then blue.
+    vec3 T = exp(-depth * vec3(0.36, 0.075, 0.058));
+    vec3 bed = vec3(0.62, 0.56, 0.42) * (0.85 + 0.3 * tx(p, 61.0).g);
+    float reefs = smoothstep(0.585, 0.7, tx(p, 330.0).g * 0.6 + tx(p, 97.0).r * 0.4) * smoothstep(1.2, 3.0, depth) * smoothstep(16.0, 8.0, depth);
+    bed = mix(bed, vec3(0.13, 0.15, 0.09), reefs * 0.7);
+    body = bed * T + vec3(0.004, 0.052, 0.085) * (1.0 - T);
+    // Breakers rolling in over the shallows and the wash at the waterline.
+    float ph = depth * 2.4 + uTime * 0.55 + 5.0 * tx(p, 420.0).r + 1.4 * tx(p, 60.0).g;
+    float roll = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(3.4, 1.2, depth) * smoothstep(0.1, 0.5, tx(p + uTime, 170.0).r);
+    float wash = smoothstep(0.75, 0.05, depth + 0.35 * sin(uTime * 0.5 + 9.0 * tx(p, 300.0).r));
+    seaFoam = max(roll * 0.85, wash) * smoothstep(0.3, 0.62, tx(p * 0.9 + vec2(uTime * 0.4), 19.0).g + 0.25 * wash) * (1.0 - far);
+    turb = 0.5;
+  }
   body *= 0.85 + 0.3 * turb;
   vec3 col;
   float glintPow = 700.0;
@@ -86,11 +114,11 @@ void main() {
     mirror = F;
     col += glint * uLightCol * (1.0 - 0.7 * uRain);
     // Shore foam and wave crests.
-    float shore = uRiver > 0.5 ? smoothstep(0.78, 1.0, lakeD) : smoothstep(0.955, 1.02, lakeD);
+    float shore = uSea > 0.5 ? 0.0 : uRiver > 0.5 ? smoothstep(0.84, 1.0, lakeD) : smoothstep(0.985, 1.02, lakeD);
     float fn = tx(p * 0.8 + vec2(uTime * 0.3, 0.0), 23.0).g;
     float foam = shore * smoothstep(0.35, 0.7, fn) * 0.7;
     float crest = smoothstep(0.62, 0.8, tx(p * 0.35 + vec2(uTime * 0.9, uTime * 0.4), 52.0).r) * smoothstep(0.35, 0.9, uWind) * (1.0 - clamp(pix / 12.0, 0.0, 1.0));
-    float wake = foam + crest * 0.5;
+    float wake = foam + crest * 0.5 + seaFoam;
     col = mix(col, vec3(0.9, 0.93, 0.95) * (0.3 + 0.8 * uLight), clamp(wake, 0.0, 0.85));
     mirror *= 1.0 - clamp(wake, 0.0, 0.85);
   }
@@ -134,7 +162,30 @@ function lakeGeometry(l) {
   return g;
 }
 
-export function buildWater(map) {
+/** A flat disc in rings that widen with distance, to the horizon. */
+function seaGeometry() {
+  const seg = 96;
+  const pos = [0, 0, 0]; const idx = [];
+  const radii = [];
+  for (let r = 60; r < 150000; r *= 1.45) radii.push(r);
+  radii.push(155000);
+  radii.forEach((r, k) => {
+    for (let i = 0; i < seg; i++) { const a = (i / seg) * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); }
+    const o = 1 + k * seg;
+    for (let i = 0; i < seg; i++) {
+      const j = (i + 1) % seg;
+      if (!k) idx.push(0, o + j, o + i);
+      else idx.push(o - seg + i, o - seg + j, o + i, o - seg + j, o + j, o + i);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aW', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.setIndex(idx);
+  return g;
+}
+
+export function buildWater(map, ground = null) {
   const group = new THREE.Group();
   const biome = map.cfg.biome;
   const frozen = biome === 'snow';
@@ -144,13 +195,16 @@ export function buildWater(map) {
     uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uLightCol: { value: new THREE.Color(1, 0.95, 0.85) },
     ...atmosphere.uniforms,
   };
-  const make = (river, oasis) => new THREE.ShaderMaterial({
+  const frag = { fragmentShader: FRAG };
+  depthBias(frag, 0.0015); // keeps shorelines clean far away
+  const make = (river, oasis, sea = false) => new THREE.ShaderMaterial({
     uniforms: {
       ...shared, uFrozen: { value: frozen && !oasis ? 1 : 0 }, uRiver: { value: river ? 1 : 0 },
+      uSea: { value: sea ? 1 : 0 }, uGround: { value: ground }, uMapHalf: { value: MAP_HALF },
       uShallow: { value: new THREE.Color(biome === 'desert' ? '#3fb0a8' : biome === 'snow' ? '#4e7f90' : '#4f8a78') },
       uDeep: { value: new THREE.Color(biome === 'desert' ? '#0f5a66' : biome === 'snow' ? '#0e3550' : '#14424e') },
     },
-    vertexShader: VERT, fragmentShader: FRAG, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: false,
+    vertexShader: VERT, fragmentShader: frag.fragmentShader, fog: false,
   });
   const lakeMat = make(false, false);
   const oasisMat = make(false, true);
@@ -158,6 +212,17 @@ export function buildWater(map) {
   riverMat.side = THREE.DoubleSide;
   const mats = [lakeMat, oasisMat, riverMat];
 
+  let sea = null;
+  if (map.cfg.sea !== undefined) {
+    const mat = make(false, false, true);
+    mat.side = THREE.DoubleSide;
+    mats.push(mat);
+    sea = new THREE.Mesh(seaGeometry(), mat);
+    sea.position.y = map.cfg.sea;
+    sea.frustumCulled = false;
+    sea.userData.noShadow = true;
+    group.add(sea);
+  }
   for (const l of map.lakes) {
     const mesh = new THREE.Mesh(lakeGeometry(l), l.oasis ? oasisMat : lakeMat);
     mesh.position.set(l.x, l.level, l.z);
@@ -195,7 +260,8 @@ export function buildWater(map) {
   return {
     group,
     /** env: Environment; weather: Weather; wind: speed in m/s. */
-    update(t, env, rain, windSpeed) {
+    update(t, env, rain, windSpeed, cam) {
+      if (sea && cam) { sea.position.x = cam.x; sea.position.z = cam.z; }
       shared.uTime.value = t;
       shared.uWind.value = Math.min(1, windSpeed / 14);
       shared.uRain.value = rain;

@@ -4,8 +4,10 @@ import { buildMap } from '../world/mapBuilder.js';
 import { createMapWorld } from '../world/mapWorld.js';
 import { Scenery } from '../world/scenery.js';
 import { Terrain } from '../world/terrainTiles.js';
-import { createTerrainMaterial } from '../world/terrainMaterial.js';
-import { buildZoneTexture, createZones } from '../world/zones.js';
+import { createTerrainMaterial, setGroundScans } from '../world/terrainMaterial.js';
+import { ZONE_TEXTURE_SIZE, buildZoneTexture, createZones } from '../world/zones.js';
+import { WorldPool } from '../world/workerPool.js';
+import { loadGroundTextures } from '../world/groundTextures.js';
 import { Environment } from './environment.js';
 import { AirTraffic } from '../traffic/airTraffic.js';
 import { Weather } from './weather.js';
@@ -21,6 +23,9 @@ import { wetness } from '../world/airport/materials.js';
 // everything placed on it). The flight session owns the aircraft and cameras.
 
 const DENSITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.35 };
+const TREE_SPACING = { low: 17, medium: 13, high: 10.5, ultra: 9 };
+const TREE_RANGE = { low: { near: 110, full: 450 }, medium: { near: 200, full: 800 }, high: { near: 300, full: 1200 }, ultra: { near: 420, full: 1800 } };
+const TERRAIN = { low: { split: 1.5, seg: 32, segNear: 32 }, medium: { split: 2.1, seg: 32, segNear: 32 }, high: { split: 2.4, seg: 32, segNear: 64 }, ultra: { split: 3, seg: 48, segNear: 96 } };
 const ZERO_WIND = new THREE.Vector3();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
@@ -76,25 +81,29 @@ export class FlightScene {
     this.map = map;
     this.mapId = mapId;
 
-    const zones = createZones(map);
-    const texture = await buildZoneTexture(map, zones, (f) => onProgress(0.05 + f * 0.3, 'Surveying land use'));
-    this.zones = zones;
+    const g = this.gfx;
+    const pool = new WorldPool(map, { density: this.qualityScale, treeSpacing: TREE_SPACING[g.density] ?? 13 });
+    this.pool = pool;
+    const [texture] = await Promise.all([
+      buildZoneTexture(pool, ZONE_TEXTURE_SIZE, (f) => onProgress(0.05 + f * 0.3, 'Surveying land use')),
+      this.#loadGround(map.cfg.biome),
+    ]);
     this.skyEnv.setBiome(map.cfg.biome);
     this.zoneTextures = texture;
     this.terrainMaterial = createTerrainMaterial(texture, map.cfg.biome, map.cfg.snowLine);
-    this.terrain = new Terrain(map, this.terrainMaterial, this.scene);
-    this.airports = new AirportManager(this.scene, map, this.env);
-    this.scenery = new Scenery(this.scene, map, zones, this.terrain, this.env, { density: this.qualityScale, weather: this.weather });
-    this.airTraffic = new AirTraffic(this.scene, map, 8);
+    setGroundScans(this.terrainMaterial, this.groundSet);
+    this.terrain = new Terrain(map, this.terrainMaterial, this.scene, { pool, ...(TERRAIN[g.terrain] ?? TERRAIN.medium) });
+    this.airports = new AirportManager(this.scene, map, this.env, this.terrainMaterial);
+    this.scenery = new Scenery(this.scene, map, createZones(map), this.terrain, this.env, { weather: this.weather, pool, renderer: this.renderer, ground: texture.ground, trees: this.#treeRange(), life: this.#lifeOptions() });
+    this.airTraffic = new AirTraffic(this.scene, map, g.airTraffic ?? 8);
+    this.#applyWorld();
     const cam = spawn ?? { x: 0, y: 500, z: 0 };
-    await this.terrain.prepare(cam, (f) => onProgress(0.35 + f * 0.4, 'Building terrain'));
+    await this.terrain.prepare(cam, (f) => onProgress(0.35 + f * 0.3, 'Building terrain'));
     // Trees, roads and buildings around the start point.
-    let left = this.scenery.flush(0, cam);
-    const total = Math.max(1, left);
-    while (left > 0) {
-      left = this.scenery.flush(2, cam);
-      onProgress(0.75 + (1 - left / total) * 0.2, 'Placing towns and forests');
-      await new Promise((r) => setTimeout(r, 0));
+    const total = Math.max(1, this.scenery.flush(cam, pool.size * 2));
+    for (let left = total; left > 0; left = this.scenery.flush(cam, pool.size * 2)) {
+      onProgress(0.65 + (1 - left / total) * 0.3, 'Placing towns and forests');
+      await new Promise((r) => setTimeout(r, 8));
     }
     this.airports.update(new THREE.Vector3(cam.x, cam.y, cam.z), new THREE.Vector3());
     this.env.setHour(this.env.hour);
@@ -111,17 +120,51 @@ export class FlightScene {
     this.scenery = null;
     this.airTraffic?.dispose();
     this.airTraffic = null;
-    this.terrain.group.removeFromParent();
-    this.terrain.tiles.forEach((t) => t.mesh.geometry.dispose());
+    this.terrain.dispose();
+    this.pool?.dispose();
+    this.pool = null;
     this.terrainMaterial.userData.dispose?.();
     this.terrainMaterial.dispose();
     this.zoneTextures?.zone.dispose();
     this.zoneTextures?.zone2.dispose();
+    this.zoneTextures?.ground.dispose();
     this.zoneTextures = null;
     this.terrain = null;
     this.map = null;
     this.mapId = null;
     this.built = false;
+  }
+
+  #lifeOptions() { const g = this.gfx; return { traffic: g.traffic ?? 1, boats: g.boats ?? 1, wildlife: g.wildlife ?? true }; }
+
+  #treeRange() {
+    const g = this.gfx;
+    return { ...(TREE_RANGE[g.density] ?? TREE_RANGE.medium), far: (g.treeDistance ?? 6) * 1000 };
+  }
+
+  /** Scanned ground textures for a biome at the chosen quality (kept between flights). */
+  async #loadGround(biome) {
+    const want = { simple: 0, medium: 512, high: 1024 }[this.gfx.ground] ?? 512;
+    const key = want ? `${biome}-${want}` : '';
+    if (this.groundKey === key) return;
+    this.groundKey = key;
+    const set = want ? await loadGroundTextures(biome, want) : null;
+    if (this.groundKey !== key) { set?.dispose(); return; } // the setting changed again while loading
+    this.groundSet?.dispose();
+    this.groundSet = set;
+    if (this.terrainMaterial) setGroundScans(this.terrainMaterial, set);
+  }
+
+  /** World-detail settings that can change while a map is loaded. */
+  #applyWorld() {
+    if (!this.scenery) return;
+    const g = this.gfx;
+    this.scenery.forest.setRange(this.#treeRange());
+    this.scenery.life.setOptions(this.#lifeOptions());
+    this.scenery.range = (g.buildingDistance ?? 9) * 1000;
+    const t = TERRAIN[g.terrain] ?? TERRAIN.medium;
+    if (this.terrain.split !== t.split) { this.terrain.split = t.split; this.terrain.pendingBuilds = 1; }
+    this.#loadGround(this.map.cfg.biome);
   }
 
   /** Apply the `gfx_*` settings (keys without the prefix, see scene/graphics.js). */
@@ -144,6 +187,7 @@ export class FlightScene {
     this.renderer.toneMappingExposure = 0.95 * g.brightness;
     if (!this.postOn) this.post.free();
     this.#applyRatio();
+    this.#applyWorld();
   }
 
   /** Dynamic resolution: scales the render resolution between about 0.55 and 1 of the chosen one. */

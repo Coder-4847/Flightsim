@@ -143,3 +143,11 @@ export function installAtmosphere(renderer) {
     applyAtmosphere(shader, r);
   };
 }
+
+/** Pull a material towards the camera by `k` of its distance (polygonOffset does nothing with a logarithmic depth buffer). */
+export function depthBias(shader, k) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <logdepthbuf_fragment>', `#include <logdepthbuf_fragment>
+#if defined( USE_LOGDEPTHBUF ) || defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+  gl_FragDepth -= ${(k / Math.LN2 / 2).toFixed(7)} * logDepthBufFC;
+#endif`);
+}

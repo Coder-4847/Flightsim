@@ -283,7 +283,7 @@ export function addTrees(ctx) {
       else { const a = rng.range(0, PI * 2); const r = s.spread * Math.sqrt(rng.float()); u = s.u + Math.cos(a) * r; v = s.v + Math.sin(a) * r; }
       if (blocked(ctx, u, v, 7)) continue;
       const roll = rng.float();
-      const kind = biome === 'snow' ? (roll < 0.85 ? 'conifer' : 'shrub') : biome === 'desert' ? (roll < 0.6 ? 'palm' : 'shrub') : roll < 0.6 ? 'broadleaf' : roll < 0.8 ? 'conifer' : 'shrub';
+      const kind = biome === 'snow' ? (roll < 0.85 ? 'conifer' : 'shrub') : biome === 'desert' || biome === 'coast' ? (roll < 0.6 ? 'palm' : 'shrub') : roll < 0.6 ? 'broadleaf' : roll < 0.8 ? 'conifer' : 'shrub';
       spots[kind].push({ u, v, ry: rng.range(0, PI * 2), s: rng.range(0.75, 1.5) });
       placed++;
     }

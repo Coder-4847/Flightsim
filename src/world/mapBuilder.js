@@ -1,5 +1,5 @@
 import { Rng } from '../util/random.js';
-import { createBaseHeight, createHeightfield } from './heightfield.js';
+import { createBaseHeight, createHeightfield, createLandforms } from './heightfield.js';
 import { AIRPORT_CLASSES, MAPS, MAP_HALF } from './maps.js';
 import { PolylineSet } from './polyline.js';
 import { buildLinearSet } from './placement.js';
@@ -125,7 +125,7 @@ function approachClear(fn, x, z, wind, relax = 1) {
 }
 
 // ---- lakes -------------------------------------------------------------------------------------------
-function generateLakes(cfg, base, rng, taken) {
+function generateLakes(cfg, base, rng, taken, shore) {
   const lakes = [];
   if (!cfg.lakes.count || cfg.biome === 'desert') return lakes;
   // Candidate basins: low relative to the ring around them.
@@ -133,6 +133,7 @@ function generateLakes(cfg, base, rng, taken) {
   for (let i = 0; i < 700; i++) {
     const x = rng.range(-HALF_USABLE, HALF_USABLE);
     const z = rng.range(-HALF_USABLE, HALF_USABLE);
+    if (shore && shore(x, z) < 2600) continue;
     let ring = 0;
     for (let k = 0; k < 6; k++) ring += base(x + Math.cos(k * 1.047) * 2500, z + Math.sin(k * 1.047) * 2500);
     cands.push({ x, z, score: base(x, z) - ring / 6 });
@@ -153,13 +154,19 @@ function generateLakes(cfg, base, rng, taken) {
 // ---- cities -----------------------------------------------------------------------------------------------
 const lakeObstacles = (hf) => hf.lakes.map((l) => ({ x: l.x, z: l.z, radius: l.radius * 1.8 }));
 
+/** Ground height for site searches: the sea counts as level ground (its own rules keep sites on land). */
+const siteHeight = (hf) => (hf.shore ? (x, z) => Math.max(0, hf.carved(x, z)) : hf.carved);
+
 function generateCities(cfg, hf, rng) {
+  const shore = hf.shore;
   const cities = [];
   const names = [...cfg.cityNames];
   const nextName = () => names.shift() ?? `Settlement ${cities.length + 1}`;
   const add = (kind, radius, maxRange, spacing, extra = {}) => {
-    const site = findSite(rng, hf.carved, {
-      radius, maxRange, spacing, apart: cities, taken: lakeObstacles(hf), reject: (x, z) => hf.rivers && hf.rivers.nearest(x, z).dist < radius * 0.4 + 200, ...extra,
+    // Settlements of the sea map hug the coast: part of the circle may be water, the centre never is.
+    const seaside = (x, z) => { const L = shore(x, z); return kind === 'major' ? L < 2300 || L > 3400 : L < radius * 0.55 || (kind === 'town' && L > radius * 1.6); };
+    const site = findSite(rng, siteHeight(hf), {
+      radius, maxRange, spacing, apart: cities, taken: lakeObstacles(hf), reject: (x, z) => (shore ? seaside(x, z) : hf.rivers && hf.rivers.nearest(x, z).dist < radius * 0.4 + 200), ...extra,
     });
     if (!site) return null;
     const city = {
@@ -169,7 +176,7 @@ function generateCities(cfg, hf, rng) {
     cities.push(city);
     return city;
   };
-  add('major', 5000, 140, 17000, { limit: MAP_HALF * 0.4 });
+  add('major', 5000, 140, 17000, { limit: MAP_HALF * (shore ? 0.6 : 0.4) });
   for (let i = 0; i < cfg.cities.towns; i++) add('town', rng.range(1250, 1850), 90, 10500);
   for (let i = 0; i < cfg.cities.villages; i++) add('village', rng.range(330, 560), 60, 5200);
   return cities;
@@ -237,10 +244,11 @@ function generateAirports(cfg, hf, cities, rng) {
       { maxRange: 200, near: null, spacing: 3600, corridor: null, taken: [] },
     ];
     for (const t of tiers) {
-      const site = findSite(rng, hf.carved, {
+      const ground = siteHeight(hf);
+      const site = findSite(rng, ground, {
         radius: spec.flatRadius * 0.8, maxRange: cls === 'hub' ? 30 : 45, spacing: 6500, taken, apart: sites,
-        reject: (x, z) => hf.rivers && hf.rivers.nearest(x, z).dist < spec.flatRadius * 1.6,
-        corridor: (x, z, relax) => approachClear(hf.carved, x, z, cfg.prevailingWind, relax), ...o, ...t,
+        reject: (x, z) => (hf.shore ? hf.shore(x, z) < spec.flatRadius * 0.94 : hf.rivers && hf.rivers.nearest(x, z).dist < spec.flatRadius * 1.6),
+        corridor: (x, z, relax) => approachClear(ground, x, z, cfg.prevailingWind, relax), ...o, ...t,
       });
       if (site) { sites.push({ ...site, cls }); return; }
     }
@@ -267,7 +275,7 @@ function generateAirports(cfg, hf, cities, rng) {
     // Elevation: mean of the surrounding natural terrain.
     let e = hf.carved(s.x, s.z);
     for (let k = 0; k < 6; k++) e += hf.carved(s.x + Math.cos(k * 1.047) * 500, s.z + Math.sin(k * 1.047) * 500);
-    const elevation = e / 7;
+    const elevation = hf.shore ? Math.max(4.5, e / 7) : e / 7;
     const runways = buildRunways(s.cls, rng, cfg, ilsCounter, code);
     // Runway end threshold coordinates and the along-runway unit vectors.
     runways.forEach((rw) => {
@@ -339,7 +347,7 @@ export function buildMap(id) {
 
   const riverLines = cfg.rivers.count ? generateRivers(cfg, base, rng) : [];
   const rivers = riverLines.length ? new PolylineSet(riverLines, 2500) : null;
-  const lakes = generateLakes(cfg, base, rng, []);
+  const lakes = generateLakes(cfg, base, rng, [], createLandforms(cfg).shore);
   const hf = createHeightfield(cfg, { rivers, lakes });
 
   const cities = generateCities(cfg, hf, rng);

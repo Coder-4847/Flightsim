@@ -1,5 +1,5 @@
-// Static definitions of the three maps. The builders (mapBuilder.js) turn these into worlds.
-// Every map is an 80 km x 80 km square centred on the origin, generated from a fixed seed.
+// Static definitions of the maps. The builders (mapBuilder.js) turn these into worlds.
+// Every map is a 60 km x 60 km square centred on the origin, generated from a fixed seed.
 
 export const MAP_HALF = 30000; // metres from the centre to each edge
 export const MAP_SIZE_KM = (MAP_HALF * 2) / 1000;
@@ -66,6 +66,27 @@ export const MAPS = {
     airportNames: ['Northgard International', 'Skyvik Regional', 'Frostholm Regional', 'Alpenrose Field', 'Valdis Municipal',
       'Hvitfjell Airpark', 'Kaldur Field', 'Isbjorn Strip', 'Rimeford Strip', 'Torvik Strip', 'Silverpeak Strip'],
     codePrefix: 'FR',
+  },
+  coast: {
+    id: 'coast',
+    name: 'Azure Archipelago',
+    biome: 'coast',
+    seed: 2719,
+    blurb: 'A harbour metropolis facing a tropical island chain: a volcano, coral reefs, sea cliffs, long bridges and beach runways.',
+    surfaceDefault: 'grass',
+    palette: { sky: 'clear' },
+    sea: 0,
+    rivers: { count: 0 },
+    lakes: { count: 1, radius: [420, 700] },
+    cities: { major: 1, towns: 6, villages: 9 },
+    airports: { hub: 1, regional: 3, small: 5, strip: 4 },
+    prevailingWind: 110,
+    snowLine: 99999,
+    cityNames: ['Port Azure', 'Coral Bay', 'Santa Marea', 'Palmera', 'Costa Verde', 'Lagoon Point', 'Isla Bonita', 'Tidewater', 'Playa Sol',
+      'Mariner Cove', 'Reef End', 'Kailani', 'Sandy Cay', 'Halcyon', 'Driftwood', 'Pelican Key'],
+    airportNames: ['Port Azure International', 'Coral Bay Regional', 'Santa Marea Regional', 'Kailani Regional', 'Palmera Field', 'Tidewater Municipal',
+      'Lagoon Airpark', 'Playa Sol Field', 'Isla Bonita Field', 'Reef Strip', 'Halcyon Strip', 'Sandy Cay Strip', 'Pelican Strip'],
+    codePrefix: 'AZ',
   },
 };
 

@@ -576,6 +576,9 @@ export class FlightModel {
     } else if (this.gear.strikeLoad === 0) {
       this.strikeReported = false;
     }
+    if ((this.gear.weightOnWheels || this.gear.strikeLoad > 0) && this.world.isWater?.(this.pos.x, this.pos.z)) {
+      return this.#crash(Math.abs(this.vel.y) > 6 || this.vel.length() > 60 ? 'Crashed into the water' : 'Ditched in the water');
+    }
     if (this.pos.y < this.world.groundHeight(this.pos.x, this.pos.z) - 2) {
       return this.#crash('Crashed into terrain');
     }

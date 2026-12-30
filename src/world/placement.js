@@ -13,12 +13,13 @@ export function airportReach(a) {
 
 export function makeClearance(map) {
   const { lakes, rivers, airports } = map;
+  const shore = map.hf?.shore ?? null;
   const linear = map.linearSet ?? null;
   const reach = airports.map((a) => airportReach(a));
   const api = {
     /** Distance from open water in metres (negative inside it); only lakes and rivers. */
     waterDist(x, z) {
-      let d = Infinity;
+      let d = shore ? shore(x, z) - 25 : Infinity;
       for (let i = 0; i < lakes.length; i++) {
         const l = lakes[i];
         if (circleDist(x, z, l) > l.radius * 3) continue;
@@ -56,5 +57,5 @@ export function makeClearance(map) {
 
 /** Build the spatial index of linear features (roads, rails, pipelines) with per-point widths. */
 export function buildLinearSet(lines) {
-  return new PolylineSet(lines.map((l) => ({ points: l.points.map((p) => ({ x: p.x, z: p.z, w: l.width ?? 8 })) })), 1200);
+  return new PolylineSet(lines.map((l) => ({ points: l.points.map((p) => ({ x: p.x, z: p.z, w: l.width ?? 8 })) })), 400);
 }

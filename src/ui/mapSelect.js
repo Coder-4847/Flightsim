@@ -29,6 +29,7 @@ export function drawPreview(canvas, map, size = PREVIEW) {
   const palette = {
     grass: [[78, 118, 56], [150, 150, 90], [235, 238, 240]],
     desert: [[205, 170, 110], [190, 130, 80], [240, 225, 200]],
+    coast: [[92, 142, 62], [120, 132, 78], [120, 104, 92]],
     snow: [[96, 104, 96], [150, 155, 160], [246, 249, 252]],
   }[map.cfg.biome];
   for (let j = 0; j < PREVIEW; j++) {
@@ -42,6 +43,11 @@ export function drawPreview(canvas, map, size = PREVIEW) {
       const b = t < 0.5 ? palette[1] : palette[2];
       const u = t < 0.5 ? t * 2 : (t - 0.5) * 2;
       const o = (j * PREVIEW + i) * 4;
+      if (map.cfg.sea !== undefined && hts[k] < 0.4) { // sea: turquoise shallows to deep blue
+        const d = Math.min(1, Math.sqrt(Math.max(0, -hts[k]) / 45));
+        img.data[o] = 92 - 74 * d; img.data[o + 1] = 196 - 104 * d; img.data[o + 2] = 196 - 42 * d; img.data[o + 3] = 255;
+        continue;
+      }
       for (let c = 0; c < 3; c++) img.data[o + c] = Math.min(255, (a[c] + (b[c] - a[c]) * u) * shade);
       img.data[o + 3] = 255;
     }
@@ -77,7 +83,7 @@ export function createMapSelect({ onSelect, onBack }) {
     const canvas = h('canvas.map-preview');
     const card = h('button.map-card', { type: 'button', dataset: { id: cfg.id }, onclick: () => onSelect(cfg.id) },
       canvas,
-      h('span.ac-class', cfg.biome === 'grass' ? 'Temperate' : cfg.biome === 'desert' ? 'Arid' : 'Alpine'),
+      h('span.ac-class', cfg.biome === 'grass' ? 'Temperate' : cfg.biome === 'desert' ? 'Arid' : cfg.biome === 'coast' ? 'Tropical' : 'Alpine'),
       h('span.ac-name', cfg.name),
       h('span.ac-blurb', cfg.blurb),
       h('span.ac-stats', h('span', `${MAP_SIZE_KM} × ${MAP_SIZE_KM} km`), h('span.map-counts', '…')),

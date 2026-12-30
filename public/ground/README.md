@@ -1,0 +1,2 @@
+Ground scans from [Poly Haven](https://polyhaven.com) (CC0): leafy_grass, aerial_grass_rock, forrest_ground_01, brown_mud_03, rock_face_03, gravel_ground_01, aerial_rocks_02, sand_01, gravelly_sand, cliff_side, coast_sand_03, mud_cracked_dry_03, snow_02, snow_03, rock_boulder_dry, coast_sand_01.
+`NAME.webp` is the colour with broad light and dark areas evened out, `NAME_h.webp` the height. Made with `tools/ground.py`.

@@ -3,6 +3,7 @@ import { MAP_HALF } from './maps.js';
 import { applyAtmosphere } from '../scene/atmosphere.js';
 import { FIELD_GLSL } from './fields.js';
 import { getNoiseTexture } from './noiseTexture.js';
+import { LAYERS } from './groundTextures.js';
 
 // Biome terrain shading. The geometry carries only positions and normals; colour comes from world
 // position, height, slope and two land-use zone textures (see zones.js), plus procedural detail at
@@ -10,7 +11,7 @@ import { getNoiseTexture } from './noiseTexture.js';
 // bump-lights the ground (grass tufts, soil, ripples, rock) from the noise gradients, fading the
 // detail out with the pixel footprint so distant ground neither shimmers nor goes flat.
 
-const BIOME_INDEX = { grass: 0, desert: 1, snow: 2 };
+const BIOME_INDEX = { grass: 0, desert: 1, snow: 2, coast: 3 };
 
 const HELPERS = /* glsl */ `
 uniform sampler2D uZone;
@@ -22,12 +23,17 @@ uniform float uSnowLine;
 uniform float uNight;
 uniform float uWet;
 uniform float uSnowCover;
+uniform highp sampler2DArray uScanC;
+uniform highp sampler2DArray uScanN;
+uniform vec3 uScanMean[7];
+uniform float uScan;
 varying vec3 vWPos;
 varying vec3 vWN;
 ${FIELD_GLSL}
 
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec4 tx(vec2 p, float P){ return texture2D(uNoise, mod(p, P) / P); }
+vec2 gDx; vec2 gDy; // screen derivatives of the ground position, taken before the wrap so the repeat leaves no seams
+vec4 tx(vec2 p, float P){ return textureGrad(uNoise, mod(p, P) / P, gDx / P, gDy / P); }
 float nv(vec2 p, float P){ return clamp((tx(p, P).r - 0.5) * 1.9 + 0.5, 0.0, 1.0); }
 float nw(vec2 p, float P){ return clamp((tx(p, P).g - 0.5) * 1.9 + 0.5, 0.0, 1.0); }
 vec2 ngrad(vec2 p, float P){ return (tx(p, P).ba - 0.5) * 0.102 * (512.0 / P); }
@@ -45,6 +51,31 @@ vec3 gBump;     // amplitudes of the bump layers (about 2.6 m, 14 m, 75 m)
 float gAO;
 float gEmit;    // night emission (lit windows / street lights)
 float gSpec;
+float gW[7];    // share of each scanned layer: 0 ground, 1 (unused, the aerial layer is an overlay), 2 forest floor, 3 soil, 4 cliff, 5 gravel, 6 extra
+float gAerial;  // strength of the 30 m overlay
+void lay(int i, float w) { for (int k = 0; k < 7; k++) gW[k] *= 1.0 - w; if (i >= 0) gW[i] += w; }
+
+// ---- scanned detail -----------------------------------------------------------------------------
+vec2 gPx; vec2 gPy; // screen derivatives of the world position on the plane being sampled
+vec3 scanN(int l, vec2 p, float T) { return textureGrad(uScanN, vec3(mod(p, T) / T, float(l)), gPx / T, gPy / T).rgb; }
+vec3 scanC(int l, vec2 p, float T) { return textureGrad(uScanC, vec3(mod(p, T) / T, float(l)), gPx / T, gPy / T).rgb / uScanMean[l]; }
+/** Two turned copies of a layer mixed by noise, so the tiles never line up. Adds to ratio and slope. */
+void scan(int l, vec2 p, float T, float w, float bump, inout vec3 ratio, inout vec2 slope) {
+  float m = smoothstep(0.38, 0.62, nv(p, T * 9.0));
+  vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) + 37.0;
+  vec3 c = vec3(0.0); vec2 n = vec2(0.0);
+  if (m < 0.99) { c += (1.0 - m) * scanC(l, p, T); n += (1.0 - m) * (scanN(l, p, T).rg - 0.5); }
+  if (m > 0.01) {
+    vec2 a = gPx; vec2 b = gPy;
+    gPx = vec2(0.8 * a.x - 0.6 * a.y, 0.6 * a.x + 0.8 * a.y); gPy = vec2(0.8 * b.x - 0.6 * b.y, 0.6 * b.x + 0.8 * b.y);
+    c += m * scanC(l, q, T * 1.37);
+    vec2 r = scanN(l, q, T * 1.37).rg - 0.5;
+    n += m * vec2(0.8 * r.x + 0.6 * r.y, -0.6 * r.x + 0.8 * r.y);
+    gPx = a; gPy = b;
+  }
+  ratio += w * (c - 1.0);
+  slope += w * bump * n;
+}
 
 // Distance in metres to the nearest street centre line of the 88 m city grid; arterials every 4th.
 vec2 streetInfo(vec2 p) {
@@ -90,6 +121,7 @@ void urbanSurface(vec2 p, float dens, float pix, inout vec3 col, inout float rou
   col = mix(col, mix(c, vec3(0.20, 0.20, 0.21), street * vis), 1.0);
   col = mix(col, vec3(0.21, 0.21, 0.22), street * (1.0 - vis) * 0.5);
   rough = mix(rough, 0.92, 0.8);
+  lay(-1, 1.0); gAerial = 0.0;
 }
 
 // ---- grass -----------------------------------------------------------------------------------------
@@ -159,6 +191,8 @@ void grassSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, flo
     fc = mix(fc, vec3(0.56, 0.50, 0.38), tl * clamp(tw * 2.0 / pix, 0.0, 1.0));
     col = mix(col, fc, fm);
     rough = mix(rough, fr, fm);
+    lay(3, fm * (F.crop == 5 || F.crop == 7 || F.crop == 9 ? 0.95 : 0.25));
+    gAerial *= 1.0 - 0.75 * fm;
     gBump.x *= mix(1.0, fb, fm);
     gBump.y *= mix(1.0, 0.6, fm);
   }
@@ -177,24 +211,30 @@ void grassSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, flo
     wood = mix(wood, vec3(0.07, 0.17, 0.09), smoothstep(0.5, 0.7, mC) * 0.6);
     wood *= 0.65 + 0.7 * mix(nw(p, 4.3), 0.5, clamp(pix / 4.0, 0.0, 1.0));
     col = mix(col, wood, fo);
+    lay(2, fo);
     gBump = mix(gBump, vec3(1.4, 1.2, 0.8), fo);
   }
   // Rock outcrops and steep faces.
-  float rk = smoothstep(0.26, 0.46, slope + (nv(p, 55.0) - 0.5) * 0.14 + z2.r * 0.04);
+  float rk = smoothstep(0.19, 0.34, slope + (nv(p, 55.0) - 0.5) * 0.14 + z2.r * 0.04);
   if (rk > 0.01) {
     float band = sin(h * 0.45 + nv(p, 210.0) * 5.0) * 0.5 + 0.5;
     vec3 rock = mix(vec3(0.40, 0.37, 0.31), vec3(0.58, 0.54, 0.46), band * 0.7 + 0.3 * nv(p, 16.0));
     rock = mix(rock, vec3(0.30, 0.38, 0.20), smoothstep(0.6, 0.85, nw(p, 25.0)) * 0.5 * (1.0 - smoothstep(0.4, 0.6, slope)));
     col = mix(col, rock, rk);
     rough = mix(rough, 0.92, rk);
+    lay(4, rk);
     gBump = mix(gBump, vec3(0.8, 2.2, 3.0), rk);
   }
+  // A strip of pebbles and sand along the lakes.
+  float peb = smoothstep(0.9, 0.99, wet + (nv(p, 21.0) - 0.5) * 0.08) * (1.0 - smoothstep(0.1, 0.25, slope));
+  if (peb > 0.01) { col = mix(col, mix(vec3(0.40, 0.36, 0.27), vec3(0.52, 0.47, 0.36), nv(p, 13.0)), peb); lay(6, peb); }
   // Quarry: pale crushed rock and spoil.
   if (zone.a > 0.04) {
     float bn2 = h * 0.5 + nv(p, 90.0) * 3.0;
     vec3 qc = mix(vec3(0.62, 0.58, 0.50), vec3(0.78, 0.74, 0.66), sin(bn2) * 0.5 + 0.5) * (0.88 + 0.24 * nw(p, 5.0));
     col = mix(col, qc, smoothstep(0.04, 0.5, zone.a));
     rough = mix(rough, 0.95, zone.a);
+    lay(5, smoothstep(0.04, 0.5, zone.a));
     gBump = mix(gBump, vec3(1.2, 1.8, 1.2), zone.a);
   }
   // Snow on the high ground (only maps with a snow line).
@@ -206,6 +246,25 @@ void grassSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, flo
   float urb = zone.b;
   if (urb > 0.03) urbanSurface(p, urb, pix, col, rough);
   gCol = col; gRough = rough; gEmit = 0.0; gSpec = 0.3;
+}
+
+// ---- coast: the temperate ground plus beaches, dark volcanic rock and jungle greens ----------------------
+void coastSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, float pix, float dCam) {
+  grassSurface(p, N0, zone, z2, h, slope, pix, dCam);
+  float rough = gRough; vec3 col = gCol;
+  float open_ = 1.0 - smoothstep(0.03, 0.2, zone.b);
+  // Volcano: ash and lava above the tree line.
+  float ash = smoothstep(780.0, 1050.0, h + (nw(p, 780.0) - 0.5) * 300.0);
+  vec3 lava = mix(vec3(0.085, 0.075, 0.07), vec3(0.22, 0.15, 0.11), nv(p, 300.0) * 0.7 + 0.3 * nw(p, 41.0));
+  col = mix(col, lava, ash); lay(5, ash * 0.8);
+  // Beaches and the sea floor.
+  float sand = (1.0 - smoothstep(2.3, 4.0, h + (nv(p, 95.0) - 0.5) * 1.6)) * (1.0 - smoothstep(0.06, 0.2, slope)) * open_;
+  vec3 sc = mix(vec3(0.62, 0.52, 0.36), vec3(0.72, 0.64, 0.47), nv(p, 260.0));
+  sc = mix(sc, vec3(0.33, 0.31, 0.2), smoothstep(0.62, 0.8, nw(p, 34.0)) * smoothstep(1.6, 3.2, h) * 0.7);
+  sc *= mix(0.55, 1.0, smoothstep(0.15, 1.1, h));
+  col = mix(col, sc, sand); lay(6, sand); gAerial *= 1.0 - sand;
+  rough = mix(rough, mix(0.45, 0.95, smoothstep(0.1, 1.0, h)), sand);
+  gCol = col; gRough = rough;
 }
 
 // ---- desert ------------------------------------------------------------------------------------------
@@ -233,6 +292,7 @@ void desertSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, fl
   float gravel = (1.0 - dune) * smoothstep(0.25, 0.55, nv(p, 4200.0) + 0.2 * (nw(p, 600.0) - 0.5));
   vec3 gcol = mix(vec3(0.50, 0.40, 0.30), vec3(0.62, 0.51, 0.38), nv(p, 3.7)) * (0.85 + 0.3 * nw(p, 1.3));
   col = mix(col, gcol, gravel * 0.7 * (1.0 - clamp(pix / 3.0, 0.0, 1.0) * 0.4));
+  lay(5, gravel);
   float rough = 0.97;
   gBump = vec3(0.7, 0.8, 0.9);
   // Wind ripples on the sand (crests across the 340 degree wind), warped by noise.
@@ -250,6 +310,7 @@ void desertSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, fl
     vec3 wc = mix(vec3(0.72, 0.65, 0.53), vec3(0.58, 0.50, 0.40), braid) * (0.9 + 0.2 * nv(p, 6.0));
     col = mix(col, wc, smoothstep(0.1, 0.5, wadi));
     rough = mix(rough, 0.9, wadi);
+    lay(5, smoothstep(0.1, 0.5, wadi));
   }
   // Scrub: dark grey-green bushes on a sparse random pattern.
   float sc = smoothstep(0.55 - 0.3 * scrub, 0.7 - 0.3 * scrub, nw(p, 9.0));
@@ -267,6 +328,7 @@ void desertSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, fl
     rock = mix(rock, vec3(0.40, 0.23, 0.17), smoothstep(0.7, 0.95, nw(vec2(dot(p, normalize(N0.xz + 1e-3)) / 5.0, dot(p, vec2(-N0.z, N0.x)) / 2.0), 60.0)) * 0.5);
     col = mix(col, rock, rk);
     rough = mix(rough, 0.93, rk);
+    lay(4, rk);
     gBump = mix(gBump, vec3(0.9, 2.4, 3.2), rk);
   }
   // Salt flat / dry lakebed: pale clay polygons with brighter crust.
@@ -281,6 +343,7 @@ void desertSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, fl
     col = mix(col, clay, smoothstep(0.04, 0.4, zone.a));
     gBump = mix(gBump, vec3(0.3, 0.2, 0.2), zone.a);
     rough = mix(rough, 0.7, zone.a);
+    lay(6, smoothstep(0.04, 0.4, zone.a)); gAerial *= 1.0 - zone.a;
   }
   // Irrigated fields and circular pivots around the oasis towns, then palm groves.
   float fm = smoothstep(0.3, 0.6, zone.r + (mD - 0.5) * 0.3);
@@ -294,6 +357,7 @@ void desertSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, fl
     fc = mix(fc, cropc * (0.93 + 0.07 * sin(d * 0.28)), disc);
     col = mix(col, fc, fm);
     rough = mix(rough, 0.95, fm);
+    lay(3, fm * 0.6);
   }
   float fo = smoothstep(0.3, 0.6, zone.g + (nv(p, 30.0) - 0.5) * 0.4);
   col = mix(col, mix(vec3(0.14, 0.30, 0.10), vec3(0.24, 0.38, 0.14), nw(p, 14.0)) * (0.7 + 0.5 * nv(p, 6.0)), fo);
@@ -330,6 +394,7 @@ void snowSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, floa
   col = mix(col, scree, screeAmt * 0.8);
   col = mix(col, rock, rk);
   rough = mix(rough, 0.92, max(rk, screeAmt));
+  lay(5, screeAmt); lay(4, rk);
   gBump = mix(gBump, vec3(0.8, 2.2, 3.0), rk);
   // Conifer forest.
   float fo = smoothstep(0.3, 0.55, zone.g + (nv(p, 34.0) - 0.5) * 0.5);
@@ -337,6 +402,7 @@ void snowSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, floa
     vec3 wood = mix(vec3(0.05, 0.13, 0.08), vec3(0.09, 0.19, 0.10), nw(p, 30.0));
     wood *= 0.6 + 0.8 * mix(nw(p, 4.0), 0.5, clamp(pix / 4.0, 0.0, 1.0));
     col = mix(col, wood, fo);
+    lay(2, fo);
   }
   // Snow cover: the snow line, patchy winter cover in the valleys, sheds off steep faces.
   float snowAmt = smoothstep(uSnowLine - 450.0, uSnowLine + 150.0, h + (mC - 0.5) * 300.0 - slope * 350.0);
@@ -354,6 +420,7 @@ void snowSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, floa
   snowCol = mix(snowCol, vec3(0.78, 0.84, 0.93), smoothstep(0.1, 0.9, -conv) * 0.4);
   col = mix(col, snowCol, clamp(snowAmt, 0.0, 1.0));
   rough = mix(rough, 0.82, snowAmt);
+  lay(6, clamp(snowAmt, 0.0, 1.0)); gAerial *= 1.0 - 0.85 * snowAmt;
   gBump = mix(gBump, vec3(0.5, 1.3, 1.6), snowAmt * (1.0 - rk));
   // Glaciers: blue ice with crevasses across the flow and dirty margins.
   if (glacier > 0.04) {
@@ -364,6 +431,7 @@ void snowSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, floa
     ice = mix(ice, vec3(0.45, 0.45, 0.46), smoothstep(0.55, 0.85, nv(p, 60.0)) * 0.25);
     col = mix(col, ice, smoothstep(0.1, 0.5, glacier));
     rough = mix(rough, 0.3, glacier);
+    lay(6, glacier);
   }
   gAO = 1.0 + 0.25 * min(conv, 0.0);
   float urb = zone.b;
@@ -371,8 +439,10 @@ void snowSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, floa
   gCol = col; gRough = rough; gEmit = 0.0; gSpec = 0.4;
 }
 
+vec2 gScanSlope; vec3 gScanCliff;
 void terrainSurface(vec3 wp, vec3 N0) {
   vec2 p = wp.xz;
+  gDx = dFdx(p); gDy = dFdy(p);
   vec2 zuv = (p + uMapHalf) / (2.0 * uMapHalf);
   vec4 zone = texture2D(uZone, zuv);
   vec4 z2 = texture2D(uZone2, zuv);
@@ -380,9 +450,39 @@ void terrainSurface(vec3 wp, vec3 N0) {
   float pix = max(max(dp.x, dp.y), 0.02);
   float dCam = length(wp - cameraPosition);
   float slope = 1.0 - clamp(N0.y, 0.0, 1.0);
+  for (int k = 0; k < 7; k++) gW[k] = 0.0;
+  gW[0] = 1.0; gAerial = 1.0;
   if (uBiome == 0) grassSurface(p, N0, zone, z2, wp.y, slope, pix, dCam);
   else if (uBiome == 1) desertSurface(p, N0, zone, z2, wp.y, slope, pix, dCam);
+  else if (uBiome == 3) coastSurface(p, N0, zone, z2, wp.y, slope, pix, dCam);
   else snowSurface(p, N0, zone, z2, wp.y, slope, pix, dCam);
+  // Real ground is darker and richer than the flat palette above.
+  gCol = uBiome == 1 ? pow(gCol, vec3(1.18)) * 0.9 : uBiome == 2 ? pow(gCol, vec3(1.12)) : pow(gCol, vec3(1.28)) * 0.86;
+  // Scanned surfaces: multiply the painted colour by the scan relative to its own average.
+  gScanSlope = vec2(0.0); gScanCliff = vec3(0.0);
+  if (uScan > 0.5 && pix < 24.0) {
+    vec3 ratio = vec3(1.0);
+    vec2 dx = dFdx(p); vec2 dy = dFdy(p);
+    gPx = dx; gPy = dy;
+    if (pix < 1.2) {
+      if (gW[0] > 0.02) scan(0, p, uBiome == 1 ? 7.0 : 3.2, gW[0], 1.0, ratio, gScanSlope);
+      if (gW[2] > 0.02) scan(2, p, 4.5, gW[2], 1.2, ratio, gScanSlope);
+      if (gW[3] > 0.02) scan(3, p, 5.5, gW[3], 1.3, ratio, gScanSlope);
+      if (gW[5] > 0.02) scan(5, p, 4.0, gW[5], 1.1, ratio, gScanSlope);
+      if (gW[6] > 0.02) scan(6, p, uBiome == 1 ? 9.0 : 6.0, gW[6], 0.9, ratio, gScanSlope);
+    }
+    if (gAerial > 0.02) scan(1, p, 41.0, gAerial * 0.55, 0.6, ratio, gScanSlope);
+    if (gW[4] > 0.02) { // cliffs: projected from the two sides, at two sizes
+      vec2 b = abs(N0.xz) + 1e-4; b /= b.x + b.y;
+      vec3 cr = vec3(0.0); vec2 sl;
+      vec3 dwx = dFdx(wp); vec3 dwy = dFdy(wp);
+      if (b.x > 0.03) { gPx = dwx.zy; gPy = dwy.zy; sl = vec2(0.0); scan(4, wp.zy, 19.0, b.x * 0.75, 1.0, cr, sl); scan(4, wp.zy + 91.0, 87.0, b.x * 0.7, 0.6, cr, sl); gScanCliff += vec3(0.0, sl.y, sl.x); }
+      if (b.y > 0.03) { gPx = dwx.xy; gPy = dwy.xy; sl = vec2(0.0); scan(4, wp.xy, 19.0, b.y * 0.75, 1.0, cr, sl); scan(4, wp.xy + 91.0, 87.0, b.y * 0.7, 0.6, cr, sl); gScanCliff += vec3(sl.x, sl.y, 0.0); }
+      ratio += cr * gW[4];
+      gScanCliff *= gW[4];
+    }
+    gCol *= mix(vec3(1.0), clamp(ratio, 0.25, 2.6), 1.0 - smoothstep(12.0, 24.0, pix));
+  }
   // Weather: wet ground is darker and glossy; snowfall whitens the open ground.
   gCol *= 1.0 - 0.28 * uWet;
   gRough = mix(gRough, min(gRough, 0.42), uWet * 0.8);
@@ -415,8 +515,24 @@ const FRAGMENT_COLOR = /* glsl */ `
   tg += ngrad(vWPos.xz, 14.0) * gBump.y * 0.040 * (1.0 - smoothstep(0.4, 3.0, tPix));
   tg += ngrad(vWPos.xz, 75.0) * gBump.z * 0.14 * (1.0 - smoothstep(2.0, 14.0, tPix));
   tg += ngrad(vWPos.xz, 410.0) * 0.5 * (1.0 - smoothstep(8.0, 60.0, tPix));
-  vec3 tNW = normalize(tN0 + vec3(-tg.x, 0.0, -tg.y));
+  tg += gScanSlope * 2.2;
+  tNW = normalize(tN0 + vec3(-tg.x, 0.0, -tg.y) - gScanCliff * 2.4);
 `;
+
+let blank = null;
+function blankArray() {
+  if (!blank) { blank = new THREE.DataArrayTexture(new Uint8Array(4 * LAYERS).fill(128), 1, 1, LAYERS); blank.needsUpdate = true; }
+  return blank;
+}
+
+/** Show (or with null: remove) a set of scanned ground layers from groundTextures.js. */
+export function setGroundScans(material, set) {
+  const u = material.userData.uniforms;
+  u.uScan.value = set ? 1 : 0;
+  u.uScanC.value = set?.color ?? blankArray();
+  u.uScanN.value = set?.normal ?? blankArray();
+  if (set) u.uScanMean.value = set.mean;
+}
 
 export function createTerrainMaterial(zones, biome, snowLine = 99999) {
   const noise = getNoiseTexture();
@@ -430,6 +546,10 @@ export function createTerrainMaterial(zones, biome, snowLine = 99999) {
     uNight: { value: 0 },
     uWet: { value: 0 },
     uSnowCover: { value: 0 },
+    uScan: { value: 0 },
+    uScanC: { value: blankArray() },
+    uScanN: { value: blankArray() },
+    uScanMean: { value: Array.from({ length: LAYERS }, () => new THREE.Vector3(1, 1, 1)) },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: false });
   material.onBeforeCompile = (shader) => {

@@ -47,12 +47,13 @@ void main() {
 
 const AO_BLUR_FRAG = `${HEAD}uniform sampler2D uSrc; uniform vec2 uTexel;
 void main() {
-  vec2 c = textureLod(uSrc, vUv, 0.0).rg; float s = 0.0; float k = 0.0;
+  vec2 c = textureLod(uSrc, vUv, 0.0).rg; float s = c.r * 0.01; float k = 0.01; // never empty, even where no neighbour is at this depth
+  if (c.g > 1400.0) { o = vec4(1.0, c.g, 0.0, 1.0); return; }
   for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) {
     vec2 t = textureLod(uSrc, vUv + (vec2(x, y) + 0.5) * uTexel, 0.0).rg;
     float g = exp(-abs(t.g - c.g) / (0.02 * c.g + 0.05)); s += t.r * g; k += g;
   }
-  o = vec4(s / max(k, 1e-3), c.g, 0.0, 1.0);
+  o = vec4(s / k, c.g, 0.0, 1.0);
 }`;
 
 // Light shafts: how much open sky lies between each pixel and the sun.

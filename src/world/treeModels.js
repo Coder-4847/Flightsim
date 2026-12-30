@@ -1,192 +1,238 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rnd2 as hash2 } from './fields.js';
+import { rnd2 } from './fields.js';
 
-// Low-poly tree models with vertex colours (darker towards the trunk and the underside), each in
-// two levels of detail: `near` for tiles close to the camera, `mid` for everything else. All
-// geometries are built once and shared by every tile.
+// Tree models: a bark-textured trunk with branches and a crown of leaf cards. All species share one
+// texture atlas (broadleaf cluster, conifer spray, palm frond, bark). Vertex colours carry the hue and
+// darken the inside of the crown; normals point away from the crown centre so it shades as one volume.
 
+export const SPECIES = ['oak', 'poplar', 'spruce', 'pine', 'birch', 'palm', 'acacia', 'shrub'];
+
+const CELL = { leaf: [0, 0], needle: [1, 0], frond: [0, 1], bark: [1, 1] };
 const rgb = (hex) => new THREE.Color(hex);
 
-function paint(geo, fn) {
-  const pos = geo.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    fn(pos.getX(i), pos.getY(i), pos.getZ(i), c, i);
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return geo;
-}
-
-function strip(geo) {
-  // Keep position, normal, color only (needed for merging), as indexed geometry.
-  const g = geo.index ? geo : geo;
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
-  return g;
-}
-
-/** A lumpy sphere: displaced icosphere with smooth normals and a vertical colour gradient. */
-function lump(radius, detail, center, squash, seed, lo, hi, lumpiness = 0.2) {
-  let g = new THREE.IcosahedronGeometry(1, detail);
-  g = g.index ? g : mergeVertices(g);
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
-    const n = hash2(Math.round(x * 50) + seed, Math.round(y * 50) + Math.round(z * 31), seed) - 0.5;
-    const k = 1 + lumpiness * n * 1.6;
-    pos.setXYZ(i, x * k * radius * squash[0] + center[0], y * k * radius * squash[1] + center[1], z * k * radius * squash[2] + center[2]);
-  }
-  g.computeVertexNormals();
-  const y0 = center[1] - radius * squash[1];
-  const span = 2 * radius * squash[1];
-  paint(g, (x, y, z, c) => {
-    const t = Math.min(1, Math.max(0, (y - y0) / span));
-    c.copy(lo).lerp(hi, 0.15 + 0.85 * t * t);
+let atlasTex = null;
+export function leafAtlas() {
+  if (atlasTex) return atlasTex;
+  const S = 1024; const H = S / 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cell = (id, fn) => { g.save(); g.translate(CELL[id][0] * H, CELL[id][1] * H); g.beginPath(); g.rect(0, 0, H, H); g.clip(); fn(); g.restore(); };
+  const shade = (v, a = 1) => `rgba(${Math.round(v * 250)},${Math.round(v * 255)},${Math.round(v * 236)},${a})`;
+  // Broadleaf cluster: twigs, then leaves from dark (behind) to light (front).
+  cell('leaf', () => {
+    g.strokeStyle = 'rgb(110,96,78)'; g.lineWidth = 4;
+    for (let i = 0; i < 9; i++) { const a = rnd() * 6.28; g.beginPath(); g.moveTo(H / 2, H / 2); g.quadraticCurveTo(H / 2 + Math.cos(a + 0.4) * 90, H / 2 + Math.sin(a + 0.4) * 90, H / 2 + Math.cos(a) * 190, H / 2 + Math.sin(a) * 190); g.stroke(); }
+    for (let i = 0; i < 620; i++) {
+      const t = i / 620;
+      const a = rnd() * 6.283; const r = Math.sqrt(rnd()) * 218 * (0.78 + 0.22 * Math.sin(a * 5 + 1));
+      g.save(); g.translate(H / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r); g.rotate(rnd() * 6.283);
+      const L = 15 + rnd() * 12; const W = L * (0.42 + rnd() * 0.18);
+      const v = 0.5 + 0.42 * t + rnd() * 0.08;
+      g.fillStyle = shade(v); g.beginPath(); g.moveTo(-L, 0); g.quadraticCurveTo(0, -W, L, 0); g.quadraticCurveTo(0, W, -L, 0); g.fill();
+      g.strokeStyle = shade(v * 0.8); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-L, 0); g.lineTo(L, 0); g.stroke();
+      g.restore();
+    }
   });
-  return strip(g);
+  // Conifer spray: a stem from left to right with side twigs full of needles.
+  cell('needle', () => {
+    const twig = (x, y, a, len, w) => {
+      g.strokeStyle = 'rgb(105,88,70)'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+      for (let s = 0; s < len; s += 2.6) for (const side of [-1, 1]) {
+        const px = x + Math.cos(a) * s; const py = y + Math.sin(a) * s; const n = (15 + rnd() * 9) * (1 - 0.45 * s / len);
+        g.strokeStyle = shade(0.55 + rnd() * 0.42); g.lineWidth = 2.3; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a + side * 0.85) * n, py + Math.sin(a + side * 0.85) * n); g.stroke();
+      }
+    };
+    for (let x = 30; x < 470; x += 21) for (const s of [-1, 1]) twig(x, H / 2, s * (0.75 + rnd() * 0.25), Math.min(225, 60 + (490 - x) * 0.46) * (0.85 + rnd() * 0.2), 3);
+    twig(6, H / 2, 0, 490, 7);
+  });
+  // Palm frond: a midrib from left to right with long drooping leaflets.
+  cell('frond', () => {
+    for (let x = 14; x < 500; x += 5.2) for (const s of [-1, 1]) {
+      const t = x / 500; const L = 215 * Math.sin(Math.min(1, t * 2.6 + 0.12) * 1.57) * (1 - t * 0.55) * (0.9 + rnd() * 0.12);
+      const a = s * (1.15 - 0.55 * t); const ex = x + Math.cos(a) * L; const ey = H / 2 + Math.sin(a) * L;
+      g.strokeStyle = shade(0.55 + rnd() * 0.42); g.lineWidth = 6.2 - 2.4 * t; g.beginPath(); g.moveTo(x, H / 2); g.quadraticCurveTo((x + ex) / 2 + 14, (H / 2 + ey) / 2 - 3, ex, ey); g.stroke();
+    }
+    g.strokeStyle = 'rgb(205,200,140)'; g.lineWidth = 8; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(500, H / 2); g.stroke();
+  });
+  cell('bark', () => {
+    g.fillStyle = 'rgb(190,186,180)'; g.fillRect(0, 0, H, H);
+    for (let i = 0; i < 1500; i++) { const v = 90 + rnd() * 165; g.fillStyle = `rgba(${v},${v},${v * 0.96},0.4)`; g.fillRect(rnd() * H, rnd() * H, 2 + rnd() * 5, 20 + rnd() * 80); }
+  });
+  // Bleed the leaf colour into the transparent texels so mip levels do not get dark edges.
+  const img = g.getImageData(0, 0, S, S);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 8) { d[i] = 176; d[i + 1] = 180; d[i + 2] = 166; }
+  atlasTex = new THREE.DataTexture(new Uint8Array(d.buffer), S, S, THREE.RGBAFormat);
+  atlasTex.colorSpace = THREE.NoColorSpace;
+  atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+  atlasTex.magFilter = THREE.LinearFilter;
+  atlasTex.generateMipmaps = true;
+  atlasTex.anisotropy = 4;
+  atlasTex.needsUpdate = true;
+  return atlasTex;
 }
 
-function mergeVertices(g) {
-  // IcosahedronGeometry is non-indexed; weld by position so the normals come out smooth.
-  const pos = g.attributes.position;
-  const map = new Map();
-  const idx = [];
-  const out = [];
-  for (let i = 0; i < pos.count; i++) {
-    const key = `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
-    let j = map.get(key);
-    if (j === undefined) { j = out.length / 3; map.set(key, j); out.push(pos.getX(i), pos.getY(i), pos.getZ(i)); }
-    idx.push(j);
+const uvIn = (cell, u, v) => { const [a, b] = CELL[cell]; return [(a + 0.01 + 0.98 * u) / 2, (b + 0.01 + 0.98 * v) / 2]; };
+
+/** Collects quads and tubes into one geometry with position, normal, uv and colour. */
+class Build {
+  constructor(seed) { this.p = []; this.n = []; this.t = []; this.c = []; this.i = []; this.seed = seed; this.k = 0; }
+  r() { return rnd2(this.k++, this.seed, 91); }
+  vert(p, n, uv, c) { this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.t.push(uv[0], uv[1]); this.c.push(c.r, c.g, c.b); return this.p.length / 3 - 1; }
+
+  tube(pts, radii, sides, color) {
+    let prev = -1;
+    const dir = new THREE.Vector3(); const a = new THREE.Vector3(); const b = new THREE.Vector3(); const q = new THREE.Vector3(); const nn = new THREE.Vector3();
+    pts.forEach((p, i) => {
+      dir.copy(pts[Math.min(pts.length - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
+      a.set(1, 0, 0.01).cross(dir).normalize(); b.crossVectors(dir, a);
+      const start = this.p.length / 3;
+      for (let s = 0; s <= sides; s++) {
+        const th = (s / sides) * Math.PI * 2;
+        nn.copy(a).multiplyScalar(Math.cos(th)).addScaledVector(b, Math.sin(th));
+        q.copy(p).addScaledVector(nn, radii[i]);
+        this.vert(q, nn, uvIn('bark', s / sides, i / (pts.length - 1)), color);
+      }
+      if (prev >= 0) for (let s = 0; s < sides; s++) this.i.push(prev + s, start + s, prev + s + 1, prev + s + 1, start + s, start + s + 1);
+      prev = start;
+    });
   }
-  const ng = new THREE.BufferGeometry();
-  ng.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-  ng.setIndex(idx);
-  return ng;
-}
 
-function trunk(h, r0, r1, sides, color, tilt = 0) {
-  const g = new THREE.CylinderGeometry(r1, r0, h, sides, 1, true).translate(0, h / 2, 0);
-  if (tilt) g.rotateZ(tilt);
-  const c0 = rgb(color).multiplyScalar(0.7);
-  const c1 = rgb(color);
-  paint(g, (x, y, z, c) => c.copy(c0).lerp(c1, Math.min(1, y / h)));
-  return strip(g);
-}
-
-function cone(r, h, sides, y, lo, hi) {
-  const g = new THREE.ConeGeometry(r, h, sides, 1, true).translate(0, y + h / 2, 0);
-  paint(g, (x, yy, z, c) => c.copy(lo).lerp(hi, Math.min(1, Math.max(0, (yy - y) / h))));
-  return strip(g);
-}
-
-function fixed(g) {
-  // Merge helper requires matching attribute sets and indexing.
-  return g.index ? g : g;
-}
-
-function merge(list) {
-  const flat = list.map((g) => (g.index ? g.toNonIndexed() : g));
-  const m = mergeGeometries(flat);
-  m.computeBoundingSphere();
-  return m;
-}
-
-function frond(len, width, droop, rotY, y, lo, hi) {
-  // A bent strip: three quads that curve downwards.
-  const pos = [];
-  const idx = [];
-  const segs = 3;
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const x = t * len;
-    const yy = y + Math.sin(t * Math.PI * 0.5) * len * 0.35 - droop * t * t * len;
-    const w = width * (1 - t * 0.85) * (t < 0.12 ? 0.5 : 1);
-    pos.push(x, yy, -w / 2, x, yy, w / 2);
-    if (i < segs) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  /** A square leaf card at `c` facing `face`, `size` across. `centre` is the crown centre for the normals. */
+  card(cell, c, face, size, roll, centre, colour) {
+    const f = face.clone().normalize();
+    const u = new THREE.Vector3(0, 1, 0.001).cross(f).normalize().applyAxisAngle(f, roll);
+    const v = new THREE.Vector3().crossVectors(f, u);
+    const ids = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
+      const p = c.clone().addScaledVector(u, a * size / 2).addScaledVector(v, b * size / 2);
+      const n = p.clone().sub(centre).normalize(); n.y += 0.25; n.normalize();
+      return this.vert(p, n, uvIn(cell, (a + 1) / 2, (b + 1) / 2), colour(p));
+    });
+    this.i.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.rotateY(rotY);
-  g.computeVertexNormals();
-  paint(g, (x, yy, z, c) => c.copy(lo).lerp(hi, Math.min(1, Math.max(0, (yy - y + 3) / 7))));
-  return strip(g);
+
+  /** A bent strip along `dir` (conifer branch, palm frond). */
+  strip(cell, from, dir, len, width, lift, droop, segs, centre, colour) {
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    let prev = null;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = from.clone().addScaledVector(dir, len * t);
+      p.y += lift * len * t - droop * len * t * t;
+      const n = p.clone().sub(centre).normalize(); n.y += 0.7; n.normalize();
+      const a = this.vert(p.clone().addScaledVector(side, -width / 2), n, uvIn(cell, t, 0), colour(p));
+      const b = this.vert(p.clone().addScaledVector(side, width / 2), n, uvIn(cell, t, 1), colour(p));
+      if (prev) this.i.push(prev[0], a, prev[1], prev[1], a, b);
+      prev = [a, b];
+    }
+  }
+
+  done() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setIndex(this.i);
+    g.computeBoundingBox();
+    return g;
+  }
 }
 
-const cache = {};
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/** A broadleaf tree: blobs [x, y, z, radius] filled with leaf cards. */
+function broadleaf({ seed, trunk, bark, lo, hi, blobs, cards, size, flat = 1 }) {
+  const b = new Build(seed);
+  const barkC = rgb(bark); const L = rgb(lo); const HI = rgb(hi);
+  const [h, r0, r1, lean = 0] = trunk;
+  if (h) b.tube([V(0, -0.4, 0), V(lean * 0.3, h * 0.5, 0), V(lean, h, 0)], [r0, (r0 + r1) / 2, r1], 6, barkC);
+  let y0 = Infinity; let y1 = -Infinity;
+  const centre = V(0, 0, 0); let w = 0;
+  for (const [x, y, z, r] of blobs) { y0 = Math.min(y0, y - r * flat); y1 = Math.max(y1, y + r * flat); centre.addScaledVector(V(x, y, z), r); w += r; }
+  centre.multiplyScalar(1 / w);
+  const total = blobs.reduce((s, q) => s + q[3] ** 2, 0);
+  for (const [x, y, z, r] of blobs) {
+    if (h) b.tube([V(lean * 0.8, h * 0.72, 0), V(x * 0.8, y * 0.92, z * 0.8)], [r1 * 0.8, r1 * 0.3], 4, barkC);
+    const n = Math.max(3, Math.round((cards * r * r) / total));
+    for (let i = 0; i < n; i++) {
+      // Golden-spiral points on the blob, pulled in a little at random.
+      const t = (i + 0.5) / n; const ph = i * 2.39996; const cy = 1 - 2 * t; const sr = Math.sqrt(1 - cy * cy);
+      const dir = V(Math.cos(ph) * sr, cy, Math.sin(ph) * sr);
+      const k = 0.62 + 0.3 * b.r();
+      const p = V(x + dir.x * r * k, y + dir.y * r * k * flat, z + dir.z * r * k);
+      const face = dir.clone().add(V((b.r() - 0.5) * 0.9, 0.35 + (b.r() - 0.5) * 0.7, (b.r() - 0.5) * 0.9));
+      b.card('leaf', p, face, size * (0.8 + 0.45 * b.r()), b.r() * 6.28, centre, (q) => {
+        const up = Math.min(1, Math.max(0, (q.y - y0) / (y1 - y0)));
+        const out = Math.min(1, q.distanceTo(V(x, y, z)) / r);
+        return L.clone().lerp(HI, 0.1 + 0.9 * up * (0.45 + 0.55 * out));
+      });
+    }
+  }
+  return b.done();
+}
+
+function conifer({ seed, height, base, radius, tiers, per, bark, lo, hi, droop = 0.34, lift = 0.05 }) {
+  const b = new Build(seed);
+  const L = rgb(lo); const HI = rgb(hi);
+  b.tube([V(0, -0.4, 0), V(0, height * 0.5, 0), V(0, height * 0.97, 0)], [height * 0.022, height * 0.013, 0.04], 5, rgb(bark));
+  const centre = V(0, height * 0.38, 0);
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const y = base + (height * 0.96 - base) * f;
+    const len = radius * (1 - f) ** 0.85 + 0.35;
+    const n = Math.max(3, Math.round(per * (1 - 0.5 * f)));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + t * 1.3 + b.r() * 0.5;
+      const l = len * (0.85 + 0.3 * b.r());
+      b.strip('needle', V(0, y, 0), V(Math.cos(a), 0, Math.sin(a)), l, l * 0.95, lift + 0.25 * f, droop, 2, centre, (q) => L.clone().lerp(HI, 0.12 + 0.88 * Math.min(1, Math.hypot(q.x, q.z) / len) * (0.55 + 0.45 * f)));
+    }
+  }
+  const top = (a) => b.card('needle', V(0, height * 0.97, 0), V(Math.cos(a), 0, Math.sin(a)), 1.5, 1.57, centre, () => HI);
+  top(0); top(1.57);
+  return b.done();
+}
+
+function palmTree(seed, height, fronds) {
+  const b = new Build(seed);
+  const L = rgb('#2f5a1e'); const HI = rgb('#8dbb48');
+  const top = V(height * 0.12, height, height * 0.03);
+  b.tube([V(0, -0.4, 0), V(height * 0.02, height * 0.35, 0), V(height * 0.06, height * 0.7, height * 0.01), top], [0.34, 0.24, 0.2, 0.22], 6, rgb('#9a8262'));
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * 6.283 * 1.02 + b.r() * 0.3;
+    const ring = i % 3;
+    b.strip('frond', top, V(Math.cos(a), 0, Math.sin(a)), 4.4 + 0.9 * b.r(), 2.7, [0.9, 0.45, 0.05][ring], [0.95, 0.85, 0.75][ring], 4, top.clone().setY(height - 1.5), (q) => L.clone().lerp(HI, Math.min(1, 0.25 + 0.2 * Math.max(0, q.y - height + 2.5))));
+  }
+  return b.done();
+}
 
 const BUILDERS = {
-  oak() {
-    const lo = rgb('#2b4a1c'); const hi = rgb('#6c9a3c');
-    const near = merge([
-      trunk(5.2, 0.5, 0.28, 5, '#5a4630'),
-      lump(3.6, 1, [0, 7.4, 0], [1, 0.9, 1], 3, lo, hi, 0.26),
-      lump(2.5, 1, [2.2, 6.2, 0.6], [1, 0.85, 1], 11, lo, hi, 0.26),
-      lump(2.3, 1, [-1.7, 6.6, -1.2], [1, 0.85, 1], 17, lo, hi, 0.26),
-    ]);
-    const mid = merge([trunk(5, 0.45, 0.3, 4, '#5a4630'), lump(4.2, 0, [0, 7.2, 0], [1.05, 0.9, 1.05], 3, lo, hi, 0.2)]);
-    return { near, mid, height: 11 };
-  },
-  poplar() {
-    const lo = rgb('#2f5522'); const hi = rgb('#78a23f');
-    const near = merge([trunk(4, 0.35, 0.22, 4, '#6a5a44'), lump(2.2, 1, [0, 11, 0], [1, 3.4, 1], 5, lo, hi, 0.18)]);
-    const mid = merge([trunk(3.5, 0.3, 0.2, 4, '#6a5a44'), lump(2.2, 0, [0, 10.6, 0], [1, 3.4, 1], 5, lo, hi, 0.14)]);
-    return { near, mid, height: 17 };
-  },
-  spruce() {
-    const lo = rgb('#0f2d1a'); const hi = rgb('#2c6a3c');
-    const tiers = [];
-    for (let i = 0; i < 6; i++) tiers.push(cone(3.5 - i * 0.5, 4.6 - i * 0.2, 7, 2.2 + i * 2.1, lo, hi));
-    tiers.push(cone(0.8, 2.6, 5, 14.6, lo, hi));
-    const near = merge([trunk(3, 0.35, 0.25, 4, '#4a3a2a'), ...tiers]);
-    const mid = merge([trunk(2.5, 0.3, 0.2, 4, '#4a3a2a'), cone(3.4, 8, 6, 2.2, lo, hi), cone(2.2, 7, 6, 7.5, lo, hi), cone(0.9, 4, 5, 12.5, lo, hi)]);
-    return { near, mid, height: 17 };
-  },
-  pine() {
-    const lo = rgb('#243f20'); const hi = rgb('#4a7a36');
-    const near = merge([trunk(11, 0.5, 0.25, 5, '#6b4a30'), lump(3.2, 1, [0.4, 13, 0], [1.2, 0.5, 1.2], 7, lo, hi, 0.3), lump(2.0, 1, [-1.4, 11, 0.8], [1.1, 0.45, 1.1], 19, lo, hi, 0.3)]);
-    const mid = merge([trunk(10, 0.45, 0.25, 4, '#6b4a30'), lump(3.4, 0, [0, 12.5, 0], [1.2, 0.5, 1.2], 7, lo, hi, 0.2)]);
-    return { near, mid, height: 15 };
-  },
-  birch() {
-    const lo = rgb('#5a7a2c'); const hi = rgb('#a3b84a');
-    const near = merge([trunk(5.5, 0.28, 0.16, 5, '#d8d4c8'), lump(2.8, 1, [0, 7.4, 0], [1, 1.1, 1], 9, lo, hi, 0.3), lump(1.9, 1, [1.2, 6, 0.5], [1, 1, 1], 23, lo, hi, 0.3)]);
-    const mid = merge([trunk(5, 0.25, 0.16, 4, '#d8d4c8'), lump(3, 0, [0, 7.2, 0], [1, 1.1, 1], 9, lo, hi, 0.2)]);
-    return { near, mid, height: 10 };
-  },
-  palm() {
-    const lo = rgb('#2f5a1e'); const hi = rgb('#78ab3a');
-    const fr = [];
-    for (let i = 0; i < 9; i++) fr.push(frond(5.2, 1.5, 0.55 + (i % 3) * 0.12, (i / 9) * Math.PI * 2, 10.6 + (i % 2) * 0.4, lo, hi));
-    const tr = trunk(10.8, 0.45, 0.28, 6, '#8a6c48', 0.08);
-    const near = merge([tr, ...fr]);
-    const fm = [];
-    for (let i = 0; i < 5; i++) fm.push(frond(5.0, 1.7, 0.6, (i / 5) * Math.PI * 2, 10.6, lo, hi));
-    const mid = merge([trunk(10.8, 0.4, 0.28, 4, '#8a6c48'), ...fm]);
-    return { near, mid, height: 13 };
-  },
-  acacia() {
-    const lo = rgb('#4a5a22'); const hi = rgb('#8e9a3e');
-    const near = merge([trunk(4.5, 0.4, 0.22, 5, '#5e4a38', 0.1), lump(3.6, 1, [0.3, 5.8, 0], [1.5, 0.38, 1.5], 13, lo, hi, 0.3)]);
-    const mid = merge([trunk(4.5, 0.35, 0.22, 4, '#5e4a38'), lump(3.8, 0, [0.3, 5.8, 0], [1.5, 0.38, 1.5], 13, lo, hi, 0.2)]);
-    return { near, mid, height: 7 };
-  },
-  shrub() {
-    const lo = rgb('#3c4a22'); const hi = rgb('#7a8a3a');
-    const near = merge([lump(1.4, 1, [0, 0.9, 0], [1.2, 0.8, 1.2], 31, lo, hi, 0.3)]);
-    const mid = merge([lump(1.5, 0, [0, 0.9, 0], [1.2, 0.8, 1.2], 31, lo, hi, 0.2)]);
-    return { near, mid, height: 2 };
-  },
+  oak: () => broadleaf({ seed: 3, trunk: [5.2, 0.5, 0.3], bark: '#6b5a48', lo: '#1f3a12', hi: '#7ba33f', cards: 84, size: 3.1, blobs: [[0, 8.2, 0, 3.3], [2.4, 6.6, 0.8, 2.5], [-2.1, 6.9, -1.3, 2.5], [0.4, 6.2, -2.4, 2.1], [-0.8, 6.0, 2.4, 2.2]] }),
+  poplar: () => broadleaf({ seed: 5, trunk: [4, 0.32, 0.2], bark: '#7d705c', lo: '#274a18', hi: '#8cb34a', cards: 66, size: 2.3, blobs: [[0, 5, 0, 1.7], [0.2, 8, 0, 1.9], [-0.1, 11, 0.1, 1.7], [0, 14, 0, 1.3], [0, 16.4, 0, 0.8]] }),
+  spruce: () => conifer({ seed: 7, height: 17, base: 1.6, radius: 3.7, tiers: 11, per: 8, bark: '#5a4838', lo: '#0c2415', hi: '#4a8246' }),
+  pine: () => conifer({ seed: 9, height: 16, base: 6.5, radius: 3.6, tiers: 7, per: 7, bark: '#8a5f3e', lo: '#1c3a1a', hi: '#6b9a48', droop: 0.12, lift: 0.22 }),
+  birch: () => broadleaf({ seed: 11, trunk: [6, 0.22, 0.13], bark: '#f0ece2', lo: '#476222', hi: '#b3c456', cards: 60, size: 2.2, blobs: [[0, 8.6, 0, 2.2], [1.2, 6.6, 0.5, 1.8], [-1.1, 6.8, -0.6, 1.8], [0, 10.4, 0, 1.4]] }),
+  palm: () => palmTree(13, 10.5, 17),
+  acacia: () => broadleaf({ seed: 15, trunk: [4.6, 0.34, 0.2, 0.5], bark: '#6e5845', lo: '#3f4f1c', hi: '#9fab4a', cards: 58, size: 2.4, flat: 0.34, blobs: [[0.4, 6, 0, 3], [3, 5.6, 0.8, 2.3], [-2.3, 5.7, -1, 2.4], [0.2, 5.5, 2.4, 2]] }),
+  shrub: () => broadleaf({ seed: 17, trunk: [0, 0, 0], bark: '#6e5845', lo: '#36441c', hi: '#8c9a44', cards: 20, size: 1.4, flat: 0.75, blobs: [[0, 0.9, 0, 1.1], [0.8, 0.6, 0.4, 0.8], [-0.7, 0.6, -0.4, 0.8]] }),
 };
 
-/** { near, mid, height } geometries for a species (built on first use). */
+const cache = {};
+/** Geometry of a species, with `userData.box = [radius, centre height]` of its bounding sphere. */
 export function treeModel(kind) {
-  if (!cache[kind]) cache[kind] = BUILDERS[kind]();
+  if (!cache[kind]) {
+    const g = BUILDERS[kind]();
+    const bb = g.boundingBox;
+    const cy = (Math.max(0, bb.min.y) + bb.max.y) / 2;
+    const p = g.attributes.position;
+    let r = 0;
+    for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getY(i) - cy, p.getZ(i)));
+    g.userData.box = [r * 0.98, cy];
+    g.computeBoundingSphere();
+    cache[kind] = g;
+  }
   return cache[kind];
-}
-
-export function disposeTreeModels() {
-  for (const k of Object.keys(cache)) { cache[k].near.dispose(); cache[k].mid.dispose(); delete cache[k]; }
 }

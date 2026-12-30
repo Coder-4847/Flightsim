@@ -13,7 +13,7 @@ import { PolylineSet } from './polyline.js';
 // Texture 2: R, G, B biome specific (grass: hill outcrops, -, wet ground; desert: wadi, dunes, scrub;
 //            snow: glacier, snowfield, avalanche scars), A convexity (concave hollows dark, ridges light).
 
-export const ZONE_TEXTURE_SIZE = 512;
+export const ZONE_TEXTURE_SIZE = 1024;
 
 /** Create the zone sampler for a map. Slope is |grad h| (rise over run). */
 export function createZones(map) {
@@ -30,6 +30,7 @@ export function createZones(map) {
   const land = createLandforms(cfg);
   const lm = {};
   const infra = map.infra ?? {};
+  const shore = map.hf.shore;
   const runs = infra.skiRuns?.length ? new PolylineSet(infra.skiRuns.map((r) => ({ points: r.points.map((p) => ({ x: p.x, z: p.z, w: r.width / 2 })) })), 600) : null;
   const quarries = infra.quarries ?? [];
 
@@ -91,7 +92,9 @@ export function createZones(map) {
     let a1 = 0;
     let a2 = 0;
     let a3 = 0;
-    if (biome === 'grass') {
+    const sea = shore ? shore(x, z) : 1e9;
+    if (biome === 'grass' || biome === 'coast') {
+      const tropic = biome === 'coast';
       const wood = smoothstep(0.52, 0.6, nF.fbm(x / 2200 + 9, z / 2200, 3)) * smoothstep(0.45, 0.25, slope) * smoothstep(1250, 900, h);
       const hillWood = smoothstep(0.07, 0.2, slope) * smoothstep(0.55, 0.32, slope) * smoothstep(1300, 800, h) * (0.55 + 0.45 * smoothstep(0.4, 0.55, nF.fbm(x / 1400 + 3, z / 1400, 3)));
       const farmNoise = nR.fbm(x / 7000 + 30, z / 7000, 3);
@@ -99,6 +102,12 @@ export function createZones(map) {
       // Copses and shelter belts inside farmland, and small woods on gentle ground elsewhere.
       const copse = smoothstep(0.62, 0.68, nC.fbm(x / 330 + 50, z / 330, 2)) * (0.15 + 0.85 * smoothstep(0.1, 0.25, slope + 0.1 * farm)) * (farm > 0.3 ? 0.9 : 0.5) * smoothstep(0.3, 0.15, slope);
       forest = Math.max(wood, hillWood, copse);
+      if (tropic) { // jungle on the hills and volcano, palm groves behind the beaches
+        const jungle = smoothstep(0.36, 0.5, nF.fbm(x / 1700 + 21, z / 1700, 3)) * smoothstep(0.75, 0.45, slope) * smoothstep(1150, 800, h);
+        const grove = smoothstep(40, 90, sea) * smoothstep(420, 160, sea) * smoothstep(0.42, 0.56, nC.fbm(x / 420 + 4, z / 420, 2)) * 0.75;
+        forest = Math.max(forest, jungle * smoothstep(150, 700, sea), grove);
+        farm *= 0.8 * smoothstep(900, 1800, sea);
+      }
       a1 = lm.relief;
       a2 = 1 - airportMown(x, z); // mown airfield grass
       a3 = wetness(x, z);
@@ -137,6 +146,7 @@ export function createZones(map) {
       const d = Math.hypot(x - q.x, z - q.z) / q.r;
       if (d < 1.15) { special = Math.max(special, smoothstep(1.15, 0.9, d)); forest *= 1 - smoothstep(1.2, 0.95, d); farm *= 1 - smoothstep(1.2, 0.95, d); }
     }
+    if (shore) { const dry = smoothstep(20, 90, sea); urban *= dry; forest *= dry; farm *= dry; }
     farm *= (1 - urban);
     forest = Math.min(1, forest) * (1 - urban) * clear * (1 - farm * (biome === 'grass' ? 0.2 : 0.6));
     farm *= clear;
@@ -147,62 +157,61 @@ export function createZones(map) {
   return { sample };
 }
 
-/**
- * Rasterise the zones into two RGBA textures covering the whole map. Built in slices so the
- * loading screen can keep updating. Returns {zone, zone2}.
- */
-export async function buildZoneTexture(map, zones, onProgress = () => {}) {
-  const N = ZONE_TEXTURE_SIZE;
-  const cell = (MAP_HALF * 2) / N;
-  // Height grid with a one-cell border so slopes can be taken by central differences.
-  const G = N + 2;
-  const heights = new Float32Array(G * G);
-  const hf = map.hf;
-  const rowsPerSlice = 32;
-  for (let j = 0; j < G; j += rowsPerSlice) {
-    for (let r = j; r < Math.min(G, j + rowsPerSlice); r++) {
-      for (let i = 0; i < G; i++) heights[r * G + i] = hf.height(-MAP_HALF + (i - 0.5) * cell, -MAP_HALF + (r - 0.5) * cell);
-    }
-    onProgress(0.5 * Math.min(1, (j + rowsPerSlice) / G));
-    await new Promise((res) => setTimeout(res, 0));
-  }
-  const data = new Uint8Array(N * N * 4);
-  const data2 = new Uint8Array(N * N * 4);
+/** Rows from..to-1 of the n x n land-use textures: {zone, zone2} bytes and ground heights in metres. */
+export function zoneRows(map, zones, n, from, to) {
+  const cell = (MAP_HALF * 2) / n;
+  const reach = Math.max(1, Math.round(234 / cell)); // convexity is measured over about 234 m
+  const B = reach;
+  const G = n + 2 * B;
+  const rows = to - from + 2 * B;
+  const heights = new Float32Array(G * rows);
+  for (let r = 0; r < rows; r++) for (let i = 0; i < G; i++) heights[r * G + i] = map.hf.height(-MAP_HALF + (i - B + 0.5) * cell, -MAP_HALF + (from + r - B + 0.5) * cell);
+  const zone = new Uint8Array(n * (to - from) * 4);
+  const zone2 = new Uint8Array(n * (to - from) * 4);
+  const ground = new Float32Array(n * (to - from));
   const out = {};
-  for (let j = 0; j < N; j += rowsPerSlice) {
-    for (let r = j; r < Math.min(N, j + rowsPerSlice); r++) {
-      for (let i = 0; i < N; i++) {
-        const gi = i + 1;
-        const gj = r + 1;
-        const hC = heights[gj * G + gi];
-        const sx = (heights[gj * G + gi + 1] - heights[gj * G + gi - 1]) / (2 * cell);
-        const sz = (heights[(gj + 1) * G + gi] - heights[(gj - 1) * G + gi]) / (2 * cell);
-        zones.sample(-MAP_HALF + (i + 0.5) * cell, -MAP_HALF + (r + 0.5) * cell, hC, Math.hypot(sx, sz), out);
-        // Convexity: height against the mean of the 5x5 neighbourhood two cells away.
-        let sum = 0;
-        let cnt = 0;
-        for (let dj = -2; dj <= 2; dj += 2) for (let di = -2; di <= 2; di += 2) {
-          if (!di && !dj) continue;
-          const ni = Math.min(G - 1, Math.max(0, gi + di));
-          const nj = Math.min(G - 1, Math.max(0, gj + dj));
-          sum += heights[nj * G + ni]; cnt++;
-        }
-        const conv = Math.max(-1, Math.min(1, (hC - sum / cnt) / 28));
-        const k = (r * N + i) * 4;
-        data[k] = out.farm * 255; data[k + 1] = out.forest * 255; data[k + 2] = out.urban * 255; data[k + 3] = out.special * 255;
-        data2[k] = out.a1 * 255; data2[k + 1] = out.a2 * 255; data2[k + 2] = out.a3 * 255; data2[k + 3] = 128 + conv * 127;
-      }
+  for (let r = 0; r < to - from; r++) {
+    for (let i = 0; i < n; i++) {
+      const c = (r + B) * G + i + B;
+      const hC = heights[c];
+      const slope = Math.hypot(heights[c + 1] - heights[c - 1], heights[c + G] - heights[c - G]) / (2 * cell);
+      zones.sample(-MAP_HALF + (i + 0.5) * cell, -MAP_HALF + (from + r + 0.5) * cell, hC, slope, out);
+      const ring = (heights[c - B] + heights[c + B] + heights[c - B * G] + heights[c + B * G] + heights[c - B * G - B] + heights[c - B * G + B] + heights[c + B * G - B] + heights[c + B * G + B]) / 8;
+      const conv = Math.max(-1, Math.min(1, (hC - ring) / 28));
+      const k = (r * n + i) * 4;
+      zone[k] = out.farm * 255; zone[k + 1] = out.forest * 255; zone[k + 2] = out.urban * 255; zone[k + 3] = out.special * 255;
+      zone2[k] = out.a1 * 255; zone2[k + 1] = out.a2 * 255; zone2[k + 2] = out.a3 * 255; zone2[k + 3] = 128 + conv * 127;
+      ground[r * n + i] = hC;
     }
-    onProgress(0.5 + 0.5 * Math.min(1, (j + rowsPerSlice) / N));
-    await new Promise((res) => setTimeout(res, 0));
   }
-  const mk = (d) => {
-    const tex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
+  return { zone, zone2, ground };
+}
+
+/** Build the land-use textures and the ground height texture of a map with the world workers. */
+export async function buildZoneTexture(pool, n, onProgress = () => {}) {
+  const data = new Uint8Array(n * n * 4);
+  const data2 = new Uint8Array(n * n * 4);
+  const ground = new Uint16Array(n * n);
+  const slice = 32;
+  let done = 0;
+  const jobs = [];
+  for (let j = 0; j < n; j += slice) {
+    const to = Math.min(n, j + slice);
+    jobs.push(pool.run({ type: 'zones', n, from: j, to }).then((r) => {
+      data.set(r.zone, j * n * 4);
+      data2.set(r.zone2, j * n * 4);
+      for (let i = 0; i < r.ground.length; i++) ground[j * n + i] = THREE.DataUtils.toHalfFloat(r.ground[i]);
+      done += to - j;
+      onProgress(done / n);
+    }));
+  }
+  await Promise.all(jobs);
+  const mk = (d, format = THREE.RGBAFormat, type = THREE.UnsignedByteType) => {
+    const tex = new THREE.DataTexture(d, n, n, format, type);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.needsUpdate = true;
     return tex;
   };
-  return { zone: mk(data), zone2: mk(data2) };
+  return { zone: mk(data), zone2: mk(data2), ground: mk(ground, THREE.RedFormat, THREE.HalfFloatType) };
 }

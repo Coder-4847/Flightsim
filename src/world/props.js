@@ -1,5 +1,5 @@
 import { rnd2, fieldAt } from './fields.js';
-import { Terrain } from './terrainTiles.js';
+import { heightIn } from './tileGrid.js';
 
 // Rural buildings per tile: isolated farms (house, barn, silo, sheds and a windbreak) in the
 // farmland, and houses strung along the country roads. Items use the instanced building geometries;
@@ -19,17 +19,17 @@ export function tileProps(tile, map, zones, batch, clear) {
   const seed = map.cfg.seed + 5;
   const out = {};
   const x0 = tile.x0; const z0 = tile.z0; const x1 = x0 + tile.size; const z1 = z0 + tile.size;
-  const slopeAt = (x, z) => Math.hypot(Terrain.heightIn(tile, x + 14, z) - Terrain.heightIn(tile, x - 14, z), Terrain.heightIn(tile, x, z + 14) - Terrain.heightIn(tile, x, z - 14)) / 28;
+  const slopeAt = (x, z) => Math.hypot(heightIn(tile, x + 14, z) - heightIn(tile, x - 14, z), heightIn(tile, x, z + 14) - heightIn(tile, x, z - 14)) / 28;
 
   // ---- farms ----------------------------------------------------------------------------------------------
-  if (biome === 'grass') {
+  if (biome === 'grass' || biome === 'coast') {
     for (let cj = Math.floor(z0 / FARM_CELL); cj <= Math.floor(z1 / FARM_CELL); cj++) {
       for (let ci = Math.floor(x0 / FARM_CELL); ci <= Math.floor(x1 / FARM_CELL); ci++) {
         if (rnd2(ci, cj, seed + 1) > 0.55) continue;
         const x = (ci + 0.15 + 0.7 * rnd2(ci, cj, seed + 2)) * FARM_CELL;
         const z = (cj + 0.15 + 0.7 * rnd2(ci, cj, seed + 3)) * FARM_CELL;
         if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
-        const h = Terrain.heightIn(tile, x, z);
+        const h = heightIn(tile, x, z);
         zones.sample(x, z, h, 0.03, out);
         if (out.farm < 0.4 || out.urban > 0.02 || slopeAt(x, z) > 0.09 || !clear.free(x, z, 60)) continue;
         const r = fieldAt(x, z, {}).region;
@@ -82,7 +82,7 @@ export function tileProps(tile, map, zones, batch, clear) {
         const z = a.z + tz * t + tx * side * off;
         s += (biome === 'desert' ? 420 : 110) + (biome === 'desert' ? 700 : 330) * rnd2(k, i, seed + 23);
         if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
-        const h = Terrain.heightIn(tile, x, z);
+        const h = heightIn(tile, x, z);
         zones.sample(x, z, h, 0.03, out);
         if (out.urban > 0.05 || out.forest > 0.4 || slopeAt(x, z) > 0.12 || !clear.free(x, z, 7)) continue;
         const f = rnd2(k, i, seed + 24);

@@ -6,7 +6,7 @@ import { ATMO_GLSL, atmosphere } from './atmosphere.js';
 // gives sky-coloured ambient light, plausible reflections on metal, glass and wet ground, and
 // follows the time of day and the weather. It is regenerated only when the sky has changed enough.
 
-const GROUND = { grass: '#46592f', desert: '#8b6f4b', snow: '#cfd8e2' };
+const GROUND = { grass: '#46592f', desert: '#8b6f4b', snow: '#cfd8e2', coast: '#3a5a52' };
 
 export class SkyEnvironment {
   constructor(renderer, scene, env) {

@@ -126,7 +126,70 @@ function snow(N) {
   return { height, masks, edge };
 }
 
-const BIOMES = { grass, desert, snow };
+// ---- coast -------------------------------------------------------------------------------------------------
+// A mainland in the west, an archipelago in the east. `shore(x, z)` is roughly the distance to the
+// coastline in metres: positive on land, negative at sea. Sea level is 0.
+const ISLES = [
+  { x: 13500, z: 8500, r: 8600, volcano: 1480 }, { x: 14500, z: -13500, r: 5600 }, { x: 1200, z: -20500, r: 4600 }, { x: 24500, z: -3500, r: 3300 }, { x: 1500, z: 21500, r: 4400 },
+  { x: 4200, z: -3000, r: 1500, karst: 90 }, { x: 6800, z: -5600, r: 700, karst: 150 }, { x: 5200, z: -7400, r: 520, karst: 170 }, { x: 8200, z: -4300, r: 460, karst: 130 }, { x: 3300, z: -8900, r: 640, karst: 110 },
+  { x: 22500, z: 19500, r: 1700 }, { x: 25500, z: 16500, r: 900 }, { x: 25000, z: -18000, r: 1300 }, { x: -3200, z: 12500, r: 950 }, { x: 8800, z: 23800, r: 800, karst: 60 }, { x: 22000, z: -23500, r: 700 },
+];
+function coast(N) {
+  const { n1, n2, n3, n4, nw, n5 } = N;
+  const p = { L: 0, isle: null, wx: 0, wz: 0 };
+  const locate = (x, z) => {
+    const wx = x + 2300 * nw.s(x / 7000 + 3, z / 7000) + 900 * n3.s(x / 2600, z / 2600) + 130 * n4.s(x / 640, z / 640);
+    const wz = z + 2300 * nw.s(x / 7000, z / 7000 + 8) + 900 * n3.s(x / 2600 + 5, z / 2600) + 130 * n4.s(x / 640, z / 640 + 4);
+    let L = -11000 + 3600 * n5.s(3.3, wz / 15000) - wx;
+    let isle = null;
+    for (let i = 0; i < ISLES.length; i++) {
+      const s = ISLES[i];
+      const dx = wx - s.x; const dz = wz - s.z;
+      const R = s.r + 7000;
+      if (dx > R || dx < -R || dz > R || dz < -R) continue;
+      const v = s.r - Math.sqrt(dx * dx + dz * dz);
+      if (v > L) { L = v; isle = s; }
+    }
+    p.L = L; p.isle = isle; p.wx = wx; p.wz = wz;
+    return p;
+  };
+  const shore = (x, z) => locate(x, z).L;
+  const height = (x, z) => {
+    const { L, isle, wx, wz } = locate(x, z);
+    if (L <= 0) {
+      const d = -L;
+      let h = -6 * (1 - Math.exp(-d / 110)) - 8 * sstep(250, 1500, d) - 70 * sstep(1300, 6000, d);
+      const reef = sstep(180, 420, d) * (1 - sstep(1100, 1900, d));
+      if (reef > 0) h += reef * 7 * sstep(0.62, 0.86, n2.ridged(x / 900, z / 900, 3, 0.2));
+      return Math.min(h, -0.054 * Math.min(d, 20));
+    }
+    let h = 3.8 * (1 - Math.exp(-L / 70)) + 20 * (1 - Math.exp(-L / 1700)) + sstep(60, 500, L) * (5 * n3.fbm(x / 560, z / 560, 3) + 4);
+    if (isle?.karst) return h + isle.karst * sstep(20, 210, L + 60 * n4.s(x / 260, z / 260)) * (0.75 + 0.35 * n3.s(x / 420, z / 420));
+    // Headlands: cliffs straight above the sea.
+    const cm = sstep(0.62, 0.74, unit(n2.s(x / 5200 + 9, z / 5200)));
+    if (cm > 0) h += cm * (46 + 14 * n4.s(x / 700, z / 700)) * sstep(12, 90, L) * (1 - 0.6 * sstep(700, 2200, L));
+    const inland = sstep(1300, 5200, L);
+    if (inland > 0) {
+      const hm = sstep(0.4, 0.66, unit(n3.s(x / 9000 + 7, z / 9000)));
+      h += inland * (60 * (0.5 + n1.erode(wx / 8000, wz / 8000, 4, 1.2)) + hm * (30 + 430 * n2.ridged(wx / 3600 + 3, wz / 3600, 5, 0.6) ** 1.3));
+    }
+    if (isle?.volcano) {
+      const d = Math.hypot(wx - isle.x, wz - isle.z);
+      if (d < 6600) {
+        const t = 1 - d / 6600;
+        const gully = n4.ridged(x / 1500, z / 1500, 4, 0.5);
+        h += isle.volcano * t ** 2.3 * (0.86 + 0.24 * gully);
+        h -= 190 * sstep(620, 330, d); // crater
+      }
+    }
+    if (!isle) h += sstep(-20500, -30500, wx) * (260 + 1250 * n4.ridged(x / 7000, z / 7000, 5, 0.8));
+    return h;
+  };
+  const masks = (x, z, out) => { out.relief = 0; out.dune = 0; out.wadi = 0; out.bed = 0; out.mesa = 0; };
+  return { height, masks, edge: makeEdge(nw), shore };
+}
+
+const BIOMES = { grass, desert, snow, coast };
 
 /** Landform model for a map: raw elevation plus a few region masks the zone builder can use. */
 export function createLandforms(config) {
@@ -143,7 +206,9 @@ export function createBaseHeight(config) {
  * `setAirports` (they need the pre-flatten terrain to choose sites).
  */
 export function createHeightfield(config, features) {
-  const base = createBaseHeight(config);
+  const land = createLandforms(config);
+  const base = land.height;
+  const shore = land.shore ?? null; // distance to the sea, only on maps that have one
   const { rivers, lakes } = features;
   let airports = [];
   let pits = [];
@@ -160,7 +225,11 @@ export function createHeightfield(config, features) {
       const dz = z - c.z;
       if (dx > c.outer || dx < -c.outer || dz > c.outer || dz < -c.outer) continue;
       const d = Math.sqrt(dx * dx + dz * dz);
-      if (d < c.outer) h = lerp(c.elevation, h, smoothstep(c.flat, c.outer, d));
+      if (d < c.outer) {
+        let t = smoothstep(c.flat, c.outer, d);
+        if (shore) t = 1 - (1 - t) * smoothstep(40, 520, shore(x, z)); // the coastline keeps its shape
+        h = lerp(c.elevation, h, t);
+      }
     }
     if (rivers) {
       const r = rivers.nearest(x, z);
@@ -212,24 +281,40 @@ export function createHeightfield(config, features) {
       const outer = a.flatRadius * 2.4;
       if (dx > outer || dx < -outer || dz > outer || dz < -outer) continue;
       const d = Math.sqrt(dx * dx + dz * dz);
-      if (d < outer) h = lerp(a.elevation, h, smoothstep(a.flatRadius, outer, d));
+      if (d < outer) h = lerp(a.elevation, h, smoothstep(a.flatRadius, h < 0 ? a.flatRadius * 1.3 : outer, d));
     }
     return h;
   };
 
+  /** Height of the water surface at (x, z), or null on dry land. */
+  const waterLevel = (x, z) => {
+    if (shore && height(x, z) < 0) return 0;
+    for (let i = 0; i < lakes.length; i++) {
+      const l = lakes[i];
+      const dx = x - l.x; const dz = z - l.z;
+      if (dx * dx + dz * dz < l.radius * l.radius * 1.9 && lakeD(l, dx, dz) < 1) return l.level;
+    }
+    if (rivers) {
+      const r = rivers.nearest(x, z);
+      if (r.dist < r.w * 0.95 && height(x, z) < r.y + 0.3) return r.y + 0.3;
+    }
+    return null;
+  };
+
   return {
-    base, carved, height, rivers, lakes,
+    base, carved, height, rivers, lakes, shore, waterLevel,
     setAirports(list) { airports = list; },
     /** Level the ground under cities: [{ x, z, radius }]. The plot height is the mean of the natural terrain across the city. */
     setCities(list) {
       pads = [];
       list.forEach((c) => {
-        let sum = base(c.x, c.z);
+        const at = shore ? (x, z) => Math.max(5, base(x, z)) : base;
+        let sum = at(c.x, c.z);
         let n = 1;
         for (const f of [0.4, 0.8]) {
           for (let k = 0; k < 8; k++) {
             const a = k * 0.785 + f;
-            sum += base(c.x + Math.cos(a) * c.radius * f, c.z + Math.sin(a) * c.radius * f);
+            sum += at(c.x + Math.cos(a) * c.radius * f, c.z + Math.sin(a) * c.radius * f);
             n++;
           }
         }

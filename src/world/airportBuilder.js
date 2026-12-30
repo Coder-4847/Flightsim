@@ -62,7 +62,7 @@ function buildingMaterials(style, mk, signTexture) {
   return night;
 }
 
-export function buildAirport(a, { biome = 'grass' } = {}) {
+export function buildAirport(a, { biome = 'grass', ground = null } = {}) {
   const layout = layoutAirport(a);
   const rng = new Rng(layout.seed ^ 0x51ed);
   const style = airportStyle(rng, biome);
@@ -81,6 +81,8 @@ export function buildAirport(a, { biome = 'grass' } = {}) {
   mk('concrete', surfaceMaterial('concrete', new THREE.Color(...style.concreteTint)));
   mk('gravel', surfaceMaterial('dirt', 0.8));
   mk('infield', surfaceMaterial(groundKind, groundKind === 'grass' ? new THREE.Color(1.3, 1.22, 0.98) : groundKind === 'dirt' ? new THREE.Color(1.3, 1.2, 1.1) : 1));
+  // In the world the airfield grass is the terrain's own surface, so the two always match.
+  if (ground) mats.infield = ground;
   mk('strip', surfaceMaterial(groundKind, groundKind === 'grass' ? new THREE.Color(1.05, 1.15, 0.8) : groundKind === 'snow' ? 0.95 : 1.1));
   mk('paintW', paintMaterial(0xf2f2ee));
   mk('paintY', paintMaterial(0xe8b712));
@@ -179,7 +181,8 @@ const LOD_DETAIL = 5200; const LOD_PAINT = 13000;
 
 /** Streams airports in and out around the camera, applies distance LOD and animates windsocks and night lighting. */
 export class AirportManager {
-  constructor(scene, map, env) {
+  constructor(scene, map, env, ground = null) {
+    this.ground = ground;
     this.scene = scene;
     this.map = map;
     this.env = env;
@@ -201,7 +204,7 @@ export class AirportManager {
       const d = Math.hypot(camPos.x - a.x, camPos.z - a.z);
       const have = this.built.get(a.code);
       if (!have && d < this.buildRadius && builtThisFrame < 1) {
-        const g = buildAirport(a, { biome: this.map.cfg.biome });
+        const g = buildAirport(a, { biome: this.map.cfg.biome, ground: this.ground });
         this.scene.add(g);
         this.built.set(a.code, g);
         this.#applyNight(g, night);

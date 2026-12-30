@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rnd2 as hash2 } from './fields.js';
-import { Terrain } from './terrainTiles.js';
+import { heightIn } from './tileGrid.js';
 import { applyAtmosphere } from '../scene/atmosphere.js';
 import { getNoiseTexture } from './noiseTexture.js';
 
@@ -12,7 +12,7 @@ import { getNoiseTexture } from './noiseTexture.js';
 // colour (instanceColor) and a per-instance roof colour and kind (iRoof).
 
 export const BLOCK = 88;
-export const KIND = { HOUSE: 0, OFFICE: 1, GLASS: 2, SHED: 3, BARN: 4, CONCRETE: 5, STONE: 6, FLAT: 7 };
+export const KIND = { HOUSE: 0, OFFICE: 1, GLASS: 2, SHED: 3, BARN: 4, CONCRETE: 5, STONE: 6, FLAT: 7, FLATS: 8 };
 
 function indexedBox(rise, ridgeX) {
   // Walls from y = 0 to 1, a gabled roof from 1 to rise. Footprint 1 x 1 centred on the origin,
@@ -100,7 +100,7 @@ export function buildingMaterial() {
         uniform float uNight; uniform float uSnow; uniform sampler2D uNoise;
         varying vec3 vWPos; varying vec3 vWN; varying vec4 vRoof; varying float vHm; varying float vBaseY;
         float bh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float bn(vec2 p, float P){ return texture2D(uNoise, mod(p, P) / P).r; }
+        float bn(vec2 p, float P){ return textureGrad(uNoise, mod(p, P) / P, dFdx(p) / P, dFdy(p) / P).r; }
         float bwin; float blit; vec3 bglow;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         bwin = 0.0; blit = 0.0;
@@ -114,8 +114,8 @@ export function buildingMaterial() {
         float glassF = 0.0;
         if (roofF < 0.99) {
           vec2 tang = normalize(vec2(-wn.z, wn.x) + vec2(1e-5, 0.0));
-          float fh = kind < 0.5 ? 2.8 : kind < 1.5 ? 3.5 : kind < 2.5 ? 3.9 : 4.0;
-          float ww = kind < 0.5 ? 2.5 : kind < 1.5 ? 1.8 : 1.5;
+          float fh = kind < 0.5 ? 2.8 : kind < 1.5 ? 3.5 : kind < 2.5 ? 3.9 : kind > 7.5 ? 3.0 : 4.0;
+          float ww = kind < 0.5 ? 2.5 : kind < 1.5 ? 1.8 : kind > 7.5 ? 3.4 : 1.5;
           vec2 wc = vec2(dot(vWPos.xz, tang) / ww, vHm / fh);
           vec2 cell = floor(wc);
           vec2 wf = fract(wc);
@@ -140,18 +140,26 @@ export function buildingMaterial() {
           } else if (kind < 6.5) { // stone church: narrow tall windows
             win = step(0.4, wf.x) * step(wf.x, 0.6) * step(0.2, wf.y) * step(wf.y, 0.85) * step(0.4, r);
             col *= 0.88 + 0.16 * bn(vWPos.xz + vWPos.y, 11.0);
+          } else if (kind > 7.5) { // flats: balcony slabs and rails over recessed glazing
+            win = step(0.1, wf.x) * step(wf.x, 0.9) * step(0.36, wf.y) * step(wf.y, 0.86);
+            float slab = step(wf.y, 0.1); float rail = step(0.1, wf.y) * step(wf.y, 0.36) * step(0.06, wf.x) * step(wf.x, 0.94);
+            float vb = 1.0 - clamp(pixM / 1.6, 0.0, 1.0);
+            col *= 1.0 + (0.12 * slab - 0.3 * rail * (0.6 + 0.4 * step(0.5, fract(wc.x * 9.0))) - 0.1 * step(0.86, wf.y)) * vb;
           }
+          // Shops and lobbies: a tall glazed ground floor on offices, towers and flats.
+          float shop = (kind > 0.5 && kind < 2.5 || kind > 7.5) && vHm < 4.2 ? 1.0 : 0.0;
+          if (shop > 0.5) win = step(0.05, fract(wc.x * 0.5)) * step(0.6, vHm) * step(vHm, 3.6);
           col *= 0.9 + 0.2 * bn(vWPos.xz * 0.5 + vWPos.y * 0.3, 37.0) * (1.0 - clamp(pixM / 6.0, 0.0, 1.0));
           // Floor lines on office/glass facades and ground contact shading.
           if (kind > 0.5 && kind < 2.5) col *= 1.0 - 0.18 * step(wf.y, 0.06);
           float vis = 1.0 - clamp(pixM / (kind < 0.5 ? 1.4 : 1.8), 0.0, 1.0);
-          vec3 glass = kind > 1.5 && kind < 2.5 ? mix(vec3(0.10, 0.16, 0.20), vec3(0.20, 0.30, 0.36), r) : mix(vec3(0.06, 0.09, 0.12), vec3(0.14, 0.18, 0.22), r);
-          float winAvg = kind < 0.5 ? 0.28 : kind < 1.5 ? 0.5 : kind < 2.5 ? 0.82 : 0.1;
+          vec3 glass = kind > 1.5 && kind < 2.5 ? mix(vec3(0.09, 0.14, 0.17), vec3(0.13, 0.19, 0.23), r) * (0.75 + wall) : mix(vec3(0.06, 0.09, 0.12), vec3(0.14, 0.18, 0.22), r);
+          float winAvg = kind < 0.5 ? 0.28 : kind < 1.5 ? 0.5 : kind < 2.5 ? 0.82 : kind > 7.5 ? 0.4 : 0.1;
           float winEff = mix(winAvg, win, vis);
           col = mix(col, glass, winEff * 0.9);
           bwin = win * vis;
-          float ls = kind < 0.5 ? 0.32 : kind < 1.5 ? 0.45 : kind < 2.5 ? 0.5 : 0.12;
-          float litNear = step(r * 1.7 - 0.35, ls) * win;
+          float ls = kind < 0.5 ? 0.32 : kind < 1.5 ? 0.45 : kind < 2.5 ? 0.5 : kind > 7.5 ? 0.42 : 0.12;
+          float litNear = max(step(r * 1.7 - 0.35, ls), shop * step(0.25, r)) * win;
           float litFar = ls * winAvg * (0.5 + bh(floor(vec2(dot(vWPos.xz, tang) / 14.0, vHm / 15.0)) + vBaseY));
           blit = mix(litFar, litNear, vis);
           bglow = kind < 0.5 ? vec3(1.0, 0.74, 0.42) : mix(vec3(1.0, 0.8, 0.5), vec3(0.78, 0.88, 1.0), step(0.5, bh(cell + 5.0)));
@@ -191,6 +199,10 @@ const PAL = {
   desert: {
     walls: ['#e8d8b4', '#dcc89a', '#f2e8d0', '#d2b88a', '#e6cfa0', '#cbb38a', '#f6efe0'],
     roofs: ['#e2cfa4', '#d9c394', '#efe2c4', '#c8ad82'],
+  },
+  coast: {
+    walls: ['#f6f1e6', '#fbf8f1', '#f2dfc0', '#f3cdb4', '#cfe3e0', '#f5e3a8', '#e9c3a6', '#ffffff'],
+    roofs: ['#b5573a', '#c46a45', '#a84c36', '#8f4433', '#c98a5c', '#d9d4c8'],
   },
   snow: {
     walls: ['#8a6a4a', '#9a7a58', '#b8a07c', '#7a5a3c', '#cfc7b8', '#a89070', '#c8b090'],
@@ -278,9 +290,24 @@ export function blockBuildings(bx, bz, city, biome, seed, tall, out) {
       const tw = podW * fs; const td = podD * fs * (0.85 + 0.3 * R(12 + i));
       const h = hMax * (i ? 0.7 + 0.25 * R(14) : 1);
       const tx = cx + ox * podW; const tz = cz + oz * podD;
-      add({ t: 'box', x: tx, z: tz, w: tw, d: td, h: podH + h, yaw: 0, wall: glass, roof: pick(FLAT_ROOFS, R(15)), kind: KIND.GLASS });
-      if (h > 90 && R(16) < 0.6) add({ t: 'box', x: tx, z: tz, w: tw * 0.68, d: td * 0.68, h: podH + h + 10 + 12 * R(17), yaw: 0, wall: glass, roof: pick(FLAT_ROOFS, R(15)), kind: KIND.GLASS });
-      if (h > 120 && R(18) < 0.5) add({ t: 'box', x: tx, z: tz, w: 1.4, d: 1.4, h: podH + h + 30 + 40 * R(19), yaw: 0, wall: '#9aa0a6', roof: '#9aa0a6', kind: KIND.CONCRETE });
+      const roof = pick(FLAT_ROOFS, R(15));
+      const kind = R(40 + i) < 0.68 ? KIND.GLASS : R(41 + i) < 0.5 ? KIND.OFFICE : KIND.FLATS;
+      const wall = kind === KIND.GLASS ? glass : pick(OFFICE_WALLS, R(42 + i));
+      const shape = R(43 + i);
+      let top = podH + h;
+      if (shape < 0.34 && h > 60) { // stepped: three stages
+        for (const [k, f] of [[0.55, 1], [0.8, 0.78], [1, 0.56]]) add({ t: 'box', x: tx, z: tz, w: tw * f, d: td * f, h: podH + h * k, yaw: 0, wall, roof, kind });
+      } else if (shape < 0.48) { // round
+        add({ t: 'cyl', x: tx, z: tz, w: Math.min(tw, td), d: Math.min(tw, td), h: top, yaw: 0, wall, roof, kind });
+      } else if (shape < 0.66) { // two slabs slipped past each other
+        add({ t: 'box', x: tx - tw * 0.17, z: tz + td * 0.06, w: tw * 0.6, d: td * 0.86, h: top, yaw: 0, wall, roof, kind });
+        add({ t: 'box', x: tx + tw * 0.2, z: tz - td * 0.06, w: tw * 0.56, d: td * 0.86, h: podH + h * 0.86, yaw: 0, wall, roof, kind });
+      } else {
+        add({ t: 'box', x: tx, z: tz, w: tw, d: td, h: top, yaw: 0, wall, roof, kind });
+        if (h > 90 && R(16) < 0.6) { top += 10 + 12 * R(17); add({ t: 'box', x: tx, z: tz, w: tw * 0.68, d: td * 0.68, h: top, yaw: 0, wall, roof, kind }); }
+      }
+      add({ t: 'box', x: tx, z: tz, w: tw * 0.3, d: td * 0.34, h: top + 4.5, yaw: 0, wall: '#8a8d91', roof: '#7d8084', kind: KIND.CONCRETE });
+      if (h > 120 && R(18) < 0.5) add({ t: 'box', x: tx, z: tz, w: 1.4, d: 1.4, h: top + 30 + 40 * R(19), yaw: 0, wall: '#9aa0a6', roof: '#9aa0a6', kind: KIND.CONCRETE });
     });
     return dist;
   }
@@ -295,6 +322,7 @@ export function blockBuildings(bx, bz, city, biome, seed, tall, out) {
       const glass = R(8 + i) < 0.35;
       add({ t: 'box', x, z, w, d, h, yaw: 0, wall: glass ? pick(GLASS_WALLS, R(9)) : pick(OFFICE_WALLS, R(9 + i)), roof: pick(FLAT_ROOFS, R(10)), kind: glass ? KIND.GLASS : KIND.OFFICE });
       if (R(11 + i) < 0.7) add({ t: 'box', x: x + w * 0.1, z: z - d * 0.1, w: w * 0.3, d: d * 0.3, h: h + 3.2, yaw: 0, wall: '#8a8d91', roof: '#8a8d91', kind: KIND.CONCRETE });
+      for (let k = 0; k < 4; k++) add({ t: 'box', x: x + w * (R(50 + k + i * 5) - 0.5) * 0.75, z: z + d * (R(60 + k + i * 5) - 0.5) * 0.75, w: 2.2 + 2 * R(70 + k), d: 2 + 1.5 * R(71 + k), h: h + 1.6, yaw: 0, wall: '#b4b8ba', roof: '#9da2a5', kind: KIND.CONCRETE });
     }
     return dist;
   }
@@ -303,7 +331,7 @@ export function blockBuildings(bx, bz, city, biome, seed, tall, out) {
     const h = 13 + 12 * R(1);
     slabs.forEach(([ox, oz, fw, fd], i) => {
       if (i > 1 && R(2 + i) < 0.4) return;
-      add({ t: 'box', x: cx + ox * W, z: cz + oz * D, w: W * fw * 0.94, d: D * fd, h: h * (0.85 + 0.3 * R(6 + i)), yaw: 0, wall: pick(['#d6b995', '#c9a98a', '#d8cfc0', '#b9ad9b', '#cfc4b2', '#b4a58f'], R(10 + i)), roof: pick(FLAT_ROOFS, R(14)), kind: KIND.OFFICE });
+      add({ t: 'box', x: cx + ox * W, z: cz + oz * D, w: W * fw * 0.94, d: D * fd, h: h * (0.85 + 0.3 * R(6 + i)), yaw: 0, wall: pick(['#d6b995', '#c9a98a', '#d8cfc0', '#b9ad9b', '#cfc4b2', '#b4a58f'], R(10 + i)), roof: pick(FLAT_ROOFS, R(14)), kind: KIND.FLATS });
     });
     return dist;
   }
@@ -355,57 +383,75 @@ export function blockBuildings(bx, bz, city, biome, seed, tall, out) {
   return dist;
 }
 
-function toMeshes(items, ground) {
-  const base = baseGeometries();
+/** Items to per-type instance arrays: [{ type, matrix, color, roof, sphere }]. */
+export function packBuildings(items, ground) {
   const byType = { box: [], gable: [], shed: [], cyl: [], dome: [], spire: [] };
   for (const it of items) byType[it.t].push(it);
-  const meshes = [];
+  const packs = [];
   for (const [type, list] of Object.entries(byType)) {
     if (!list.length) continue;
-    const src = base[type];
-    const geo = new THREE.BufferGeometry();
-    geo.index = src.index;
-    geo.setAttribute('position', src.attributes.position);
-    geo.setAttribute('normal', src.attributes.normal);
+    const matrix = new Float32Array(list.length * 16);
+    const color = new Float32Array(list.length * 3);
     const roof = new Float32Array(list.length * 4);
-    geo.setAttribute('iRoof', new THREE.InstancedBufferAttribute(roof, 4));
-    const mesh = new THREE.InstancedMesh(geo, buildingMaterial(), list.length);
+    let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
     list.forEach((b, i) => {
       const y = (b.y ?? ground(b.x, b.z)) + (b.yo ?? 0);
       _q.setFromAxisAngle(UP, b.yaw);
       _p.set(b.x, y - 0.5, b.z);
       _s.set(b.w, b.h + 0.5, b.d);
-      _m.compose(_p, _q, _s);
-      mesh.setMatrixAt(i, _m);
-      mesh.setColorAt(i, _c.set(b.wall));
-      _c.set(b.roof);
-      roof[i * 4] = _c.r; roof[i * 4 + 1] = _c.g; roof[i * 4 + 2] = _c.b; roof[i * 4 + 3] = b.kind;
+      _m.compose(_p, _q, _s).toArray(matrix, i * 16);
+      _c.set(b.wall).toArray(color, i * 3);
+      _c.set(b.roof).toArray(roof, i * 4);
+      roof[i * 4 + 3] = b.kind;
+      const r = Math.max(b.w, b.d);
+      x0 = Math.min(x0, b.x - r); x1 = Math.max(x1, b.x + r); z0 = Math.min(z0, b.z - r); z1 = Math.max(z1, b.z + r);
+      y0 = Math.min(y0, y - 1); y1 = Math.max(y1, y + b.h * 1.6 + 1);
     });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    mesh.userData.btype = type;
-    meshes.push(mesh);
+    packs.push({ type, matrix, color, roof, sphere: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2] });
   }
-  return meshes;
+  return packs;
 }
+
+/** Instanced meshes from packed buildings. */
+export function meshesFromPacks(packs) {
+  const base = baseGeometries();
+  return packs.map((k) => {
+    const src = base[k.type];
+    const n = k.matrix.length / 16;
+    const geo = new THREE.BufferGeometry();
+    geo.index = src.index;
+    geo.setAttribute('position', src.attributes.position);
+    geo.setAttribute('normal', src.attributes.normal);
+    geo.setAttribute('iRoof', new THREE.InstancedBufferAttribute(k.roof, 4));
+    const mesh = new THREE.InstancedMesh(geo, buildingMaterial(), 0);
+    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(k.matrix, 16);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(k.color, 3);
+    mesh.count = n;
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(k.sphere[0], k.sphere[1], k.sphere[2]), k.sphere[3]);
+    mesh.userData.btype = k.type;
+    return mesh;
+  });
+}
+
+const toMeshes = (items, ground) => meshesFromPacks(packBuildings(items, ground));
 
 /**
  * Low and mid-rise buildings and houses for a tile (towers live in the skyline mesh). Also adds
- * park and garden trees to `batch`. Returns a Group or null.
+ * park and garden trees to `batch`. Returns the building items.
  */
-export function buildCityTile(tile, map, zones, batch, clear, extra = []) {
+export function cityItems(tile, map, zones, batch, clear, extra = []) {
   const x0 = Math.floor(tile.x0 / BLOCK);
   const x1 = Math.floor((tile.x0 + tile.size) / BLOCK);
   const z0 = Math.floor(tile.z0 / BLOCK);
   const z1 = Math.floor((tile.z0 + tile.size) / BLOCK);
   const cities = map.cities.filter((c) => c.x + c.radius > tile.x0 && c.x - c.radius < tile.x0 + tile.size && c.z + c.radius > tile.z0 && c.z - c.radius < tile.z0 + tile.size);
-  if (!cities.length && !extra.length) return null;
+  if (!cities.length) return extra;
   const items = [...extra];
   const zone = {};
   const seed = map.cfg.seed + 77;
   const biome = map.cfg.biome;
-  const treeKind = biome === 'desert' ? 'palm' : biome === 'snow' ? 'spruce' : 'oak';
+  const treeKind = biome === 'desert' || biome === 'coast' ? 'palm' : biome === 'snow' ? 'spruce' : 'oak';
+  const lvl0 = tile.level === 0;
   for (let bz = z0; bz <= z1; bz++) {
     for (let bx = x0; bx <= x1; bx++) {
       const cx = bx * BLOCK + BLOCK / 2;
@@ -413,30 +459,54 @@ export function buildCityTile(tile, map, zones, batch, clear, extra = []) {
       const city = cities.find((c) => Math.hypot(cx - c.x, cz - c.z) < c.radius * 1.05);
       if (!city) continue;
       if (cx < tile.x0 || cx >= tile.x0 + tile.size || cz < tile.z0 || cz >= tile.z0 + tile.size) continue; // each block belongs to one tile
-      const h = Terrain.heightIn(tile, cx, cz);
+      const h = heightIn(tile, cx, cz);
       zones.sample(cx, cz, h, 0.02, zone);
       if (zone.urban < 0.12) continue;
       if (clear.airport(cx, cz, 40) || clear.waterDist(cx, cz) < 50) continue;
       const before = items.length;
       const dist = blockBuildings(bx, bz, city, biome, seed, false, items);
       // Trees in parks and gardens.
-      if (batch && batch.count < 1100) {
-        const nT = dist === 'park' ? 12 : dist === 'civic' ? 6 : dist === 'residential' ? 5 : dist === 'apartments' || dist === 'commercial' ? 3 : 0;
+      if (batch && batch.count < 9000) {
+        const nT = dist === 'park' ? 34 : dist === 'civic' ? 6 : dist === 'residential' ? 11 : dist === 'apartments' ? 7 : dist === 'commercial' ? 4 : 0;
         for (let i = 0; i < nT; i++) {
           const tx = bx * BLOCK + 8 + hash2(bx * 13 + i, bz, seed + 50) * (BLOCK - 16);
           const tz = bz * BLOCK + 8 + hash2(bx, bz * 13 + i, seed + 51) * (BLOCK - 16);
           if (dist !== 'park' && items.slice(before).some((b) => Math.abs(b.x - tx) < b.w / 2 + 2 && Math.abs(b.z - tz) < b.d / 2 + 2)) continue;
-          batch.add(treeKind, tx, tz, (dist === 'park' ? 0.9 : 0.6) + hash2(i, bx + bz, seed + 52) * 0.5, hash2(i, bx, seed + 53) * 6.28, hash2(i, bz, seed + 54));
+          batch.add(biome === 'coast' && hash2(bx + i, bz, seed + 55) < 0.45 ? 'oak' : treeKind, tx, tz, (dist === 'park' ? 0.9 : 0.6) + hash2(i, bx + bz, seed + 52) * 0.5, hash2(i, bx, seed + 53) * 6.28, hash2(i, bz, seed + 54));
+        }
+        // Street trees along the kerbs.
+        if (lvl0 && dist !== 'industrial' && hash2(bx, bz, seed + 60) < 0.8) {
+          for (let i = 0; i < 6; i++) for (const s of [0, 1]) {
+            if (hash2(bx * 7 + i, bz * 5 + s, seed + 61) < 0.25) continue;
+            const u = 14 + i * 12; const v = isArterial(bz + s) ? 9.6 : 6.8;
+            const big = 0.42 + 0.2 * hash2(bx + i, bz + s, seed + 62);
+            batch.add(treeKind, bx * BLOCK + u, bz * BLOCK + (s ? BLOCK - v : v), big, i * 1.3 + bx, hash2(i + bx, s + bz, seed + 63));
+          }
         }
       }
     }
   }
-  if (!items.length) return null;
-  const meshes = toMeshes(items, (x, z) => Terrain.heightIn(tile, x, z));
-  const g = new THREE.Group();
-  g.userData.kind = 'buildings';
-  meshes.forEach((m) => { m.userData.shadowSet = true; m.castShadow = true; m.receiveShadow = true; g.add(m); });
-  return g;
+  return items;
+}
+
+/** The two buildings a city is recognised by: a tapering supertall and an observation tower. */
+function landmarkTowers(map, city) {
+  const out = [];
+  const blk = (a, r) => ({ x: (Math.round((city.x + Math.cos(a) * r) / BLOCK - 0.5) + 0.5) * BLOCK, z: (Math.round((city.z + Math.sin(a) * r) / BLOCK - 0.5) + 0.5) * BLOCK });
+  const a = map.cfg.seed % 6;
+  const p = blk(a, 60);
+  const style = map.cfg.seed % 3;
+  const H = 390;
+  for (let i = 0; i < 14; i++) {
+    const t = i / 13; const w = 58 * (1 - 0.62 * t ** 1.25);
+    out.push({ t: style === 1 ? 'cyl' : 'box', x: p.x, z: p.z, w, d: w, h: H * (0.12 + 0.88 * t), yaw: style === 2 ? t * 1.35 : style === 0 && i % 2 ? Math.PI / 4 * 0 : 0, wall: '#a9bccb', roof: '#6d7276', kind: KIND.GLASS });
+  }
+  out.push({ t: 'spire', x: p.x, z: p.z, w: 16, d: 16, h: 74, yo: H, yaw: 0, wall: '#c9d2d8', roof: '#c9d2d8', kind: KIND.CONCRETE });
+  const q = blk(a + 2.4, city.radius * 0.17);
+  for (let i = 0; i < 5; i++) out.push({ t: 'cyl', x: q.x, z: q.z, w: 20 - i * 2.6, d: 20 - i * 2.6, h: 60 + i * 36, yaw: 0, wall: '#d6d3cb', roof: '#d6d3cb', kind: KIND.CONCRETE });
+  for (const [y, w, h] of [[188, 26, 5], [193, 34, 5], [198, 34, 4], [202, 25, 5], [207, 12, 9]]) out.push({ t: 'cyl', x: q.x, z: q.z, w, d: w, h, yo: y, yaw: 0, wall: y === 193 ? '#8fa4b6' : '#e6e4de', roof: '#b9b6ae', kind: y === 193 ? KIND.GLASS : KIND.CONCRETE });
+  out.push({ t: 'cyl', x: q.x, z: q.z, w: 3, d: 3, h: 62, yo: 214, yaw: 0, wall: '#c23a2e', roof: '#e8e6e0', kind: KIND.CONCRETE });
+  return out;
 }
 
 /** All towers of a city in one mesh, visible from any distance (the skyline). */
@@ -459,6 +529,7 @@ export function buildSkyline(map, zones, city) {
       blockBuildings(bx, bz, city, map.cfg.biome, seed, true, items);
     }
   }
+  if (city.kind === 'major') items.push(...landmarkTowers(map, city));
   if (!items.length) return null;
   const meshes = toMeshes(items, (x, z) => map.hf.height(x, z));
   const g = new THREE.Group();

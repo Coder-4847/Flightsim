@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { smoothstep } from '../util/noise.js';
-import { Terrain } from './terrainTiles.js';
+import { heightIn } from './tileGrid.js';
 import { lakeD } from './lakeShape.js';
+import { applyAtmosphere, depthBias } from '../scene/atmosphere.js';
 
 // Road, railway and bridge ribbons per terrain tile, draped on the surface. One texture atlas holds
 // the four surface types (highway, road, minor road, railway) with lane markings, edge lines, wear
@@ -89,9 +90,11 @@ function atlas() {
 function materials() {
   if (!roadMat) {
     const tex = atlas();
-    roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+    roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide });
     bridgeMat = new THREE.MeshStandardMaterial({ color: 0x9a9c9e, roughness: 0.8 });
     roadMat.userData.tex = tex;
+    // Drawn slightly in front of the ground: depth is logarithmic, so this is about 0.4% of the distance.
+    roadMat.onBeforeCompile = (shader) => { depthBias(shader, 0.004); applyAtmosphere(shader); };
   }
   return { roadMat, bridgeMat };
 }
@@ -102,8 +105,31 @@ function inLake(map, x, z) {
   return false;
 }
 
-export function buildRoads(tile, map) {
-  const { roadMat: rm, bridgeMat: bm } = materials();
+const SEA_DECK = 15; // height of the long sea bridges above the water
+
+/** Road surface height at a point: the ground, or the bridge deck over rivers and the sea. `out.bridge` tells which. */
+export function roadHeight(map, x, z, ground, out) {
+  let y = ground + 0.1;
+  out.bridge = false; out.pier = false; out.bottom = y;
+  if (map.rivers) {
+    const r = map.rivers.nearest(x, z);
+    if (r.dist < r.w * 3.8) {
+      y += (Math.max(r.y + 4.4, y) - y) * smoothstep(r.w * 3.8, r.w * 1.5, r.dist);
+      if (r.dist < r.w * 1.35) { out.bridge = true; out.pier = r.dist < r.w * 0.8; out.bottom = r.y - 1.4; }
+    }
+  }
+  if (map.hf.shore) {
+    const L = map.hf.shore(x, z);
+    if (L < 420) {
+      const deck = SEA_DECK * smoothstep(420, -60, L);
+      if (deck > y) { out.bridge = deck > y + 1.2; out.pier = out.bridge; out.bottom = Math.min(ground, 0) - 1; y = deck; }
+    }
+  }
+  return y;
+}
+
+/** Ribbon and bridge arrays for the roads and railways crossing a tile, or null. */
+export function roadData(tile, map) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -112,7 +138,7 @@ export function buildRoads(tile, map) {
   const x1 = tile.x0 + tile.size + 80;
   const z0 = tile.z0 - 80;
   const z1 = tile.z0 + tile.size + 80;
-  const rivers = map.rivers;
+  const info = {};
   let vcount = 0;
   const STEP = 36;
   const lines = [...map.roads, ...(map.rails ?? [])];
@@ -149,16 +175,8 @@ export function buildRoads(tile, map) {
         const z = a.z + (b.z - a.z) * t;
         const dist = along + segLen * t;
         if (x < x0 || x > x1 || z < z0 || z > z1 || inLake(map, x, z)) { prev = null; continue; }
-        let y = Terrain.heightIn(tile, x, z) + 0.1;
-        if (rivers) {
-          const r = rivers.nearest(x, z);
-          if (r.dist < r.w * 3.8) {
-            const deck = r.y + 4.4;
-            const bridge = smoothstep(r.w * 3.8, r.w * 1.5, r.dist);
-            y = y + (Math.max(deck, y) - y) * bridge;
-            if (r.dist < r.w * 1.35 && k % 2 === 0) bridgeBoxes.push({ x, z, top: y, bottom: r.y - 1.4, nx, nz, w: road.width, ang: Math.atan2(nx, -nz), pier: r.dist < r.w * 0.8 });
-          }
-        }
+        const y = roadHeight(map, x, z, heightIn(tile, x, z), info);
+        if (info.bridge && k % 2 === 0) bridgeBoxes.push({ x, z, top: y, bottom: info.bottom, nx, nz, w: road.width, ang: Math.atan2(nx, -nz), pier: info.pier });
         positions.push(x + nx * half, y, z + nz * half, x - nx * half, y, z - nz * half);
         const v = dist / REPEAT;
         uvs.push(u0, v, u1, v);
@@ -173,50 +191,63 @@ export function buildRoads(tile, map) {
       along += segLen;
     }
   }
-  if (!vcount && !bridgeBoxes.length) return null;
-  const g = new THREE.Group();
-  if (vcount) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    const nrm = geo.attributes.normal;
-    for (let i = 0; i < nrm.count; i++) if (nrm.getY(i) < 0) nrm.setXYZ(i, -nrm.getX(i), -nrm.getY(i), -nrm.getZ(i));
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, rm);
-    mesh.userData.noShadow = true;
-    mesh.castShadow = false;
-    g.add(mesh);
+  if (!vcount) return null;
+  const pos = new Float32Array(positions);
+  const nrm = new Float32Array(pos.length);
+  const idx = new Uint32Array(indices);
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i] * 3; const b = idx[i + 1] * 3; const c = idx[i + 2] * 3;
+    const ux = pos[b] - pos[a]; const uy = pos[b + 1] - pos[a + 1]; const uz = pos[b + 2] - pos[a + 2];
+    const vx = pos[c] - pos[a]; const vy = pos[c + 1] - pos[a + 1]; const vz = pos[c + 2] - pos[a + 2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    for (const k of [a, b, c]) { nrm[k] += nx; nrm[k + 1] += ny; nrm[k + 2] += nz; }
   }
+  for (let i = 0; i < nrm.length; i += 3) { const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1; nrm[i] /= l; nrm[i + 1] = nrm[i + 1] / l || 1; nrm[i + 2] /= l; }
+  // Bridges: deck slab, two parapets and a pier under every other section.
+  let bridge = null;
   if (bridgeBoxes.length) {
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    box.computeBoundingSphere();
-    const inst = new THREE.InstancedMesh(box, bm, bridgeBoxes.length * 4);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    bridgeBoxes.forEach((b, i) => {
+    const mats = [];
+    const LEN = STEP * 2.06;
+    for (const b of bridgeBoxes) {
       q.setFromAxisAngle(up, b.ang);
       const w = b.w + 2.4;
-      const side = new THREE.Vector3(b.nx, 0, b.nz);
-      m.compose(new THREE.Vector3(b.x, b.top - 0.55, b.z), q, new THREE.Vector3(w, 1.1, STEP * 1.04));
-      inst.setMatrixAt(i * 4, m);
-      for (const s of [-1, 1]) {
-        m.compose(new THREE.Vector3(b.x + side.x * s * (w / 2 - 0.2), b.top + 0.45, b.z + side.z * s * (w / 2 - 0.2)), q, new THREE.Vector3(0.35, 0.9, STEP * 1.04));
-        inst.setMatrixAt(i * 4 + 1 + (s > 0 ? 1 : 0), m);
-      }
-      const ph = Math.max(0.1, b.top - b.bottom - 1.2);
-      m.compose(new THREE.Vector3(b.x, b.bottom + ph / 2, b.z), q, new THREE.Vector3(w * 0.5, b.pier ? ph : 0.01, 2.2));
-      inst.setMatrixAt(i * 4 + 3, m);
-    });
-    inst.instanceMatrix.needsUpdate = true;
+      const put = (x, y, z, sx, sy, sz) => mats.push(...m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)).elements);
+      put(b.x, b.top - 0.75, b.z, w, 1.3, LEN);
+      for (const s of [-1, 1]) put(b.x + b.nx * s * (w / 2 - 0.2), b.top + 0.45, b.z + b.nz * s * (w / 2 - 0.2), 0.35, 0.9, LEN);
+      const ph = b.top - b.bottom - 1.2;
+      if (b.pier && ph > 0.5) { put(b.x, b.bottom + ph / 2, b.z, w * 0.42, ph, 2.4); put(b.x, b.top - 1.9, b.z, w * 0.86, 1.2, 3); }
+    }
+    bridge = new Float32Array(mats);
+  }
+  return { positions: pos, normals: nrm, uvs: new Float32Array(uvs), index: idx, bridge };
+}
+
+/** Meshes for the arrays made by roadData. */
+export function roadMeshes(d) {
+  const { roadMat: rm, bridgeMat: bm } = materials();
+  const g = new THREE.Group();
+  g.userData.kind = 'roads';
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(d.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(d.index, 1));
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, rm);
+  mesh.userData.noShadow = true;
+  g.add(mesh);
+  if (d.bridge) {
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bm, 0);
+    inst.instanceMatrix = new THREE.InstancedBufferAttribute(d.bridge, 16);
+    inst.count = d.bridge.length / 16;
     inst.computeBoundingSphere();
-    inst.castShadow = true;
-    inst.receiveShadow = true;
+    inst.castShadow = inst.receiveShadow = true;
     inst.userData.shadowSet = true;
     g.add(inst);
   }
   return g;
 }
-

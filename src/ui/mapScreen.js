@@ -1,10 +1,11 @@
 import { MAP_HALF } from '../world/maps.js';
 import { drawPreview } from './mapSelect.js';
+import { windParts } from '../game/landingReport.js';
 import { h } from './dom.js';
 
 // The chart: a large moving map that pauses the flight. Drag to pan, wheel to zoom, click to set a waypoint
-// (click an airport to route to it), click a waypoint's marker to remove it. Waypoints show their bearing on
-// the compass dials and the autopilot's NAV mode flies them in order.
+// (click an airport for its runways, approaches and a direct route), drag a waypoint to move it, click a leg to add one
+// in between. Waypoints can have an altitude, which the autopilot's VNAV follows; NAV flies them in order.
 
 const DEG = Math.PI / 180;
 const NM = 1852;
@@ -24,15 +25,18 @@ export function createMapScreen({ getSession, onClose }) {
   const canvas = h('canvas.chart-canvas');
   const readout = h('div.chart-read');
   const list = h('div.chart-wpts');
-  const hint = h('div.chart-hint', 'Drag to pan · scroll or pinch to zoom · tap to set a waypoint · tap a waypoint to remove it · Home centres on you · M or Esc closes');
+  const totals = h('div.chart-totals');
+  const card = h('div.chart-card', { hidden: true });
+  const nearest = h('button.btn.small', { onclick: () => { const m = session()?.model; if (!m) return; const need = needed(m.spec); const a = session().flightScene.map.airports.filter((x) => x.runways.some((r) => r.length >= need)).sort((p, q) => dist(p, m.pos) - dist(q, m.pos))[0]; if (a) { showAirport(a); view.cx = a.x; view.cz = a.z; } } }, 'Nearest');
+  const hint = h('div.chart-hint', 'Tap to set a waypoint · tap an airport for its approaches · drag a waypoint to move it, tap it to remove it · tap a leg to insert one · scroll or pinch to zoom · M or Esc closes');
   const bezel = h('div.chart-bezel',
     h('header.chart-head', h('span.chart-title', 'Navigation chart'), h('span.chart-sub'),
       h('button.btn.small.chart-zoom', { onclick: () => zoomBy(1.4) }, '+'),
       h('button.btn.small.chart-zoom', { onclick: () => zoomBy(1 / 1.4) }, '\u2212'),
       h('button.btn.small.chart-zoom', { onclick: () => { const m = session()?.model; if (m) { view.cx = m.pos.x; view.cz = m.pos.z; } } }, 'Centre'),
       h('button.btn.small', { onclick: () => close() }, 'Close  (M)')),
-    h('div.chart-body', h('div.chart-view', canvas, readout), h('aside.chart-side', h('div.chart-side-title', 'Route'), list,
-      h('div.chart-actions', h('button.btn.small', { onclick: () => { getSession()?.controls.waypoints.clear(); renderList(); } }, 'Clear route')))),
+    h('div.chart-body', h('div.chart-view', canvas, readout), h('aside.chart-side', card, h('div.chart-side-title', 'Route'), list, totals,
+      h('div.chart-actions', nearest, h('button.btn.small', { onclick: () => { getSession()?.controls.waypoints.clear(); renderList(); } }, 'Clear route')))),
     hint,
   );
   const el = h('section.chart-screen', bezel);
@@ -48,6 +52,26 @@ export function createMapScreen({ getSession, onClose }) {
   let open = false;
   let mouse = null;
   const session = () => getSession();
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  /** Runway length the aircraft is comfortable with, m. */
+  const needed = (spec) => Math.round((spec.speeds.vapp * spec.speeds.vapp) / 9 / 50) * 50 + 200;
+  const clock = (s) => (!Number.isFinite(s) || s > 86400 ? '--' : s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+  /** The card of an airport: runways with the wind on each, and the ways to put it in the route. */
+  function showAirport(a) {
+    const s = session(); const wp = s.controls.waypoints; const spec = s.model.spec; const wind = s.windAtCamera; const need = needed(spec);
+    const load = (end, only) => {
+      if (only) wp.clear();
+      if (!wp.loadApproach(a, end, spec, (x, z) => s.model.world.groundHeight(x, z))) s.onToast?.('The route is full'); else s.onToast?.(`Approach to ${a.code} runway ${end.id} loaded: NAV flies it`);
+      renderList();
+    };
+    const ends = a.runways.flatMap((r) => r.ends.map((e) => ({ r, e, w: windParts(wind, e.heading) }))); const best = ends.reduce((x, y) => (y.w.head > x.w.head + 0.5 ? y : x));
+    const rows = ends.map(({ r, e, w }) => h('div.chart-rwy', { className: `chart-rwy${e === best.e ? ' best' : ''}` }, h('b', e.id), h('span', `${Math.round(r.length)} m${e.ils ? ' · ILS' : ''}${r.length < need ? ' · short' : ''}`), h('span', `${w.head >= 0 ? 'head' : 'tail'} ${Math.round(Math.abs(w.head))} · cross ${Math.round(Math.abs(w.cross))} kt`), h('button.hbtn', { onclick: () => load(e, false), title: 'Add the approach to this runway at the end of the route' }, 'Approach')));
+    card.replaceChildren(h('div.chart-card-head', h('b', `${a.code}  ${a.name}`), h('button.hbtn', { onclick: () => { card.hidden = true; }, 'aria-label': 'Close' }, '×')),
+      h('div.chart-card-sub', `${Math.round(a.elevation * 3.28084)} ft · ${(dist(a, s.model.pos) / NM).toFixed(1)} NM away`), ...rows,
+      h('div.chart-actions', h('button.btn.small', { onclick: () => { wp.clear(); wp.add(a.x, a.z, a.code, { kind: 'airport' }); renderList(); } }, 'Direct to'), h('button.btn.small', { onclick: () => { if (!wp.add(a.x, a.z, a.code, { kind: 'airport' })) s.onToast?.('The route is full'); renderList(); } }, 'Add to route')));
+    card.hidden = false;
+  }
 
   const toScreen = (x, z) => [canvas.width / 2 + (x - view.cx) * view.scale, canvas.height / 2 + (z - view.cz) * view.scale];
   const toWorld = (sx, sz) => [view.cx + (sx - canvas.width / 2) / view.scale, view.cz + (sz - canvas.height / 2) / view.scale];
@@ -66,14 +90,19 @@ export function createMapScreen({ getSession, onClose }) {
     if (!s) return;
     const wp = s.controls.waypoints;
     const m = s.model;
-    list.replaceChildren(...(wp.list.length ? wp.list.map((w, i) => {
-      const dx = w.x - m.pos.x; const dz = w.z - m.pos.z;
-      const brg = ((Math.atan2(dx, -dz) / DEG) + 360) % 360;
-      return h('div.chart-wpt', { className: `chart-wpt${i === 0 ? ' active' : ''}` },
-        h('b', w.name), h('span', `${String(Math.round(brg) % 360).padStart(3, '0')}°  ${(Math.hypot(dx, dz) / NM).toFixed(1)} NM`),
-        h('button.hbtn', { onclick: () => { wp.direct(i); renderList(); }, title: 'Fly to this one first' }, 'Direct'),
-        h('button.hbtn', { onclick: () => { wp.remove(i); renderList(); }, title: 'Remove' }, '×'));
-    }) : [h('div.chart-empty', 'No waypoints. Click the chart to add one.')]));
+    const legs = wp.legs(m);
+    const altOf = (w) => (w.alt == null ? '— ft' : `${w.alt} ft`);
+    list.replaceChildren(...(legs.length ? legs.map(({ w, brg, dist: d, eta }, i) => {
+      const alt = h('b.chart-alt', altOf(w));
+      const step = (n) => { const base = w.alt ?? Math.round(m.telemetry.altitudeFt / 500) * 500; const next = w.alt == null ? base : w.alt + n * 500; w.alt = next < 0 ? undefined : Math.min(next, m.spec.ceiling ?? 45000); alt.textContent = altOf(w); };
+      return h('div', { className: `chart-wpt${i === 0 ? ' active' : ''}` },
+        h('b', w.name), h('span', `${String(Math.round(brg) % 360).padStart(3, '0')}°  ${(d / NM).toFixed(1)} NM  ·  ${clock(eta)}`),
+        h('div.chart-wpt-keys', h('button.hbtn', { onclick: () => step(-1), title: '500 ft lower (below zero: no altitude)' }, '−'), alt, h('button.hbtn', { onclick: () => step(1), title: '500 ft higher' }, '+'),
+          h('button.hbtn', { onclick: () => { wp.direct(i); renderList(); }, title: 'Fly to this one first' }, 'Direct'),
+          h('button.hbtn', { onclick: () => { wp.remove(i); renderList(); }, title: 'Remove', 'aria-label': `Remove ${w.name}` }, '×')));
+    }) : [h('div.chart-empty', 'No waypoints. Click the chart to add one, or an airport for its approaches.')]));
+    const end = legs.at(-1); totals.hidden = !end;
+    if (end) { const left = m.fuel - end.fuel; totals.textContent = `${(end.total / NM).toFixed(1)} NM · ${clock(end.eta)}${end.fuel > 0 ? ` · fuel at the end ${Math.max(0, Math.round((left / m.spec.mass.fuel) * 100))}%` : ''}`; totals.classList.toggle('bad', end.fuel > 0 && left < m.spec.mass.fuel * 0.05); }
   }
 
   function draw() {
@@ -125,7 +154,13 @@ export function createMapScreen({ getSession, onClose }) {
       const [sx, sz] = toScreen(n.x, n.z);
       if (sx < -20 || sz < -20 || sx > W + 20 || sz > H + 20 || k < 0.015) continue;
       ctx.strokeStyle = '#7ab8ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sz, 6, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#9ccaff'; ctx.font = '10px sans-serif'; ctx.fillText(n.id ?? n.name ?? 'VOR', sx + 8, sz + 3);
+      ctx.fillStyle = '#9ccaff'; ctx.font = '10px sans-serif'; ctx.fillText(n.ident ?? n.name ?? 'VOR', sx + 8, sz + 3);
+    }
+    // Named fixes: snap to them by clicking.
+    for (const f of k > 0.02 ? map.waypoints ?? [] : []) {
+      const [sx, sz] = toScreen(f.x, f.z); if (sx < -20 || sz < -20 || sx > W + 20 || sz > H + 20) continue;
+      ctx.strokeStyle = '#9be0b0'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(sx, sz - 5); ctx.lineTo(sx + 5, sz + 4); ctx.lineTo(sx - 5, sz + 4); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = '#b9ecc8'; ctx.font = '10px sans-serif'; ctx.fillText(f.ident, sx + 8, sz + 4);
     }
     // Airports, with runways to scale when zoomed in.
     for (const a of map.airports) {
@@ -145,6 +180,9 @@ export function createMapScreen({ getSession, onClose }) {
       ctx.fillStyle = '#fff1d6'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(a.code, sx + r + 4, sz - 2);
       ctx.fillStyle = 'rgba(255,241,214,0.7)'; ctx.font = '10px sans-serif'; if (k > 0.02) ctx.fillText(a.name, sx + r + 4, sz + 10);
     }
+    // Traffic.
+    ctx.fillStyle = '#ffe27a'; ctx.font = '10px sans-serif';
+    for (const t of m.nav.traffic ?? []) { const [sx, sz] = toScreen(t.x, t.z); ctx.beginPath(); ctx.arc(sx, sz, 3.5, 0, Math.PI * 2); ctx.fill(); if (t.callsign && k > 0.03) ctx.fillText(t.callsign, sx + 7, sz + 3); }
     // Trail, route and the aircraft.
     const trail = m.nav.trail ?? [];
     if (trail.length > 1) {
@@ -161,13 +199,18 @@ export function createMapScreen({ getSession, onClose }) {
         const [sx, sz] = toScreen(w.x, w.z);
         ctx.fillStyle = i === 0 ? '#ff5dd0' : '#c04a9c'; ctx.strokeStyle = '#220018'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(sx, sz - 9); ctx.lineTo(sx + 8, sz + 6); ctx.lineTo(sx - 8, sz + 6); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#ffd9f3'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(w.name, sx + 11, sz + 4);
+        ctx.fillStyle = '#ffd9f3'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(w.alt != null ? `${w.name}  ${w.alt}` : w.name, sx + 11, sz + 4);
       });
     }
     ctx.save(); ctx.translate(px, pz); ctx.rotate(m.telemetry.heading * DEG);
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, -Math.max(60, m.telemetry.groundSpeed * 0.514 * 120 * k)); ctx.stroke();
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(8, 10); ctx.lineTo(0, 5); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    // Wind arrow, top right: points where the wind blows to.
+    const wind = s.windAtCamera; const kt = Math.hypot(wind.x, wind.z) / 0.514444;
+    ctx.save(); ctx.translate(W - 38, 40); ctx.fillStyle = 'rgba(10,14,22,0.75)'; ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+    if (kt > 1.5) { ctx.save(); ctx.rotate(Math.atan2(wind.x, -wind.z)); ctx.strokeStyle = '#d6e9f5'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(0, -14); ctx.moveTo(-5, -7); ctx.lineTo(0, -14); ctx.lineTo(5, -7); ctx.stroke(); ctx.restore(); }
+    ctx.fillStyle = '#fff1d6'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(kt > 1.5 ? `${Math.round(kt)} kt` : 'calm', 0, 42); ctx.restore(); ctx.textAlign = 'left';
     // Scale bar.
     const metres = [100, 200, 500, 1000, 2000, 5000, 10000, 20000].find((v) => v * k > 90) ?? 20000;
     ctx.strokeStyle = '#fff1d6'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(16, H - 22); ctx.lineTo(16 + metres * k, H - 22); ctx.stroke();
@@ -192,6 +235,8 @@ export function createMapScreen({ getSession, onClose }) {
     clampScale();
     view.cx = wx - (p.x - canvas.width / 2) / view.scale; view.cz = wz - (p.y - canvas.height / 2) / view.scale;
   }
+  /** Index of the waypoint under a point on the canvas, or -1. */
+  const hitWaypoint = (p) => (session()?.controls.waypoints.list ?? []).findIndex((w) => { const [sx, sz] = toScreen(w.x, w.z); return Math.hypot(sx - p.x, sz - p.y) < 14; });
   // Two-finger pinch: tracked separately so it never places a waypoint.
   const touches = new Map();
   let pinch = null;
@@ -206,7 +251,7 @@ export function createMapScreen({ getSession, onClose }) {
         return;
       }
     }
-    drag = { ...pointer(e), cx: view.cx, cz: view.cz, moved: false, id: e.pointerId }; canvas.setPointerCapture(e.pointerId);
+    drag = { ...pointer(e), cx: view.cx, cz: view.cz, moved: false, id: e.pointerId, wpt: hitWaypoint(pointer(e)) }; canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     const p = pointer(e); mouse = p;
@@ -222,6 +267,7 @@ export function createMapScreen({ getSession, onClose }) {
     }
     if (!drag) return;
     if (Math.hypot(p.x - drag.x, p.y - drag.y) > 4) drag.moved = true;
+    if (drag.moved && drag.wpt >= 0) { const [wx, wz] = toWorld(p.x, p.y); session().controls.waypoints.move(drag.wpt, wx, wz); renderList(); return; }
     if (drag.moved) { view.cx = drag.cx - (p.x - drag.x) / view.scale; view.cz = drag.cz - (p.y - drag.y) / view.scale; }
   });
   canvas.addEventListener('pointerleave', () => { mouse = null; readout.textContent = ''; });
@@ -235,12 +281,20 @@ export function createMapScreen({ getSession, onClose }) {
     if (wasPinch || !was || was.moved) return;
     const s = session(); const p = pointer(e);
     const wp = s.controls.waypoints;
-    // Click on an existing waypoint removes it.
-    for (let i = 0; i < wp.list.length; i++) { const [sx, sz] = toScreen(wp.list[i].x, wp.list[i].z); if (Math.hypot(sx - p.x, sz - p.y) < 14) { wp.remove(i); renderList(); return; } }
+    if (was.wpt >= 0) { wp.remove(was.wpt); renderList(); return; }
     const [wx, wz] = toWorld(p.x, p.y);
-    // Snap to an airport when the click is on one.
-    const ap = s.flightScene.map.airports.find((a) => Math.hypot(toScreen(a.x, a.z)[0] - p.x, toScreen(a.x, a.z)[1] - p.y) < 14);
-    if (ap) wp.add(ap.x, ap.z, ap.code); else if (!wp.add(wx, wz)) s.onToast?.('Route is full (12 waypoints)');
+    const near = (q, r = 14) => { const [sx, sz] = toScreen(q.x, q.z); return Math.hypot(sx - p.x, sz - p.y) < r; };
+    const map = s.flightScene.map;
+    const ap = map.airports.find((a) => near(a));
+    if (ap) { showAirport(ap); return; }
+    // A named fix or beacon, a place on a leg (goes in between), or anywhere.
+    const fix = view.scale > 0.015 ? [...(view.scale > 0.02 ? map.waypoints ?? [] : []), ...(map.navaids ?? [])].find((f) => near(f, 11)) : null;
+    let at = null;
+    for (let i = 1; i < wp.list.length && !fix; i++) {
+      const [ax, ay] = toScreen(wp.list[i - 1].x, wp.list[i - 1].z); const [bx, by] = toScreen(wp.list[i].x, wp.list[i].z); const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+      const t = ((p.x - ax) * (bx - ax) + (p.y - ay) * (by - ay)) / L2; if (t > 0 && t < 1 && Math.hypot(ax + (bx - ax) * t - p.x, ay + (by - ay) * t - p.y) < 8) at = i;
+    }
+    if (!(fix ? wp.add(fix.x, fix.z, fix.ident, { kind: 'fix' }) : wp.add(wx, wz, undefined, {}, at))) s.onToast?.(`Route is full (${wp.max} waypoints)`);
     renderList();
   });
   canvas.addEventListener('wheel', (e) => {
@@ -274,6 +328,7 @@ export function createMapScreen({ getSession, onClose }) {
     if (!s?.model) return;
     open = true;
     openedAt = performance.now();
+    card.hidden = true;
     document.body.classList.add('chart-open');
     ctx ??= canvas.getContext('2d');
     el.querySelector('.chart-sub').textContent = `${s.flightScene.map.cfg.name} · ${s.flightScene.map.airports.length} airports`;

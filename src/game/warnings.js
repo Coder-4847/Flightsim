@@ -26,7 +26,10 @@ export function evaluate(t, model, extra = {}) {
   if (t.stallWarning || t.stalled) add('stall', 'red', 'STALL', 'stall');
   if (t.overspeed) add('overspeed', 'red', 'OVERSPEED', 'master');
   if (air && t.aglFt < 2500 && extra.gpws !== false) {
-    const clear = terrainClearance(model, 12);
+    // Coming down to a runway with the wheels out is a landing, not a collision, as long as it is not far below the path.
+    const g = extra.guide;
+    const landing = g && t.gear > 0.9 && g.headingDiff < 50 && g.distM < 12000 && Math.abs(g.lateral) < 120 + g.distM * 0.12 && g.heightFt / 3.28084 > g.distM * 0.026 - 15 && t.vsFpm > -1800;
+    const clear = landing ? 1e3 : terrainClearance(model, 12);
     if (clear < 40 && !(model.airframe?.sliding > 0 && t.aglFt < 25) && t.vsFpm < 300 && t.iasTrue > 70) add('terrain', 'red', 'TERRAIN — PULL UP', 'gpws:pull up');
     else if (t.aglFt < 1000 && t.vsFpm < -2400) add('sink', 'amber', 'SINK RATE', 'gpws:sink rate');
   }

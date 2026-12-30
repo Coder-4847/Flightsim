@@ -218,6 +218,14 @@ export class FlightScene {
   }
 
   /** Night-vision picture on or off. */
+  /** What g does to the eyes: 0..1 grey-out and red-out. */
+  setPilotVision(grey, red) {
+    this.post.pilot.set(grey, red);
+    if (this.postOn) return;
+    const css = grey > 0.02 || red > 0.02 ? `grayscale(${Math.min(1, grey * 1.6).toFixed(2)}) brightness(${(1 - grey * 0.75).toFixed(2)})${red > 0.02 ? ` sepia(${red.toFixed(2)}) hue-rotate(-40deg) saturate(${(1 + red * 3).toFixed(2)})` : ''}` : '';
+    if (css !== this.pilotCss && !this.nvg) { this.pilotCss = css; this.canvas.style.filter = css; }
+  }
+
   setNightVision(on) {
     if (this.nvg === on) return;
     this.nvg = on; this.post.nvg = on;

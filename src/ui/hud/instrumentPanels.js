@@ -1,3 +1,4 @@
+import { windParts } from '../../game/landingReport.js';
 import { COLORS, mfdMap, pfd } from '../../aircraft/panels/instruments.js';
 import { h } from '../dom.js';
 import { button } from './panels.js';
@@ -48,6 +49,13 @@ export function createNavPanel(hud) {
 }
 
 export function createApproachPanel(hud) {
+  /** Wind on this runway and the heading that keeps the aircraft on the centreline. */
+  const windLine = (g) => {
+    const w = hud.session?.windAtCamera; const p = w ? windParts(w, g.end.heading) : { head: 0, cross: 0 };
+    if (Math.hypot(p.head, p.cross) < 2) return 'Wind calm';
+    const tas = Math.max(hud.model.air.tas / 0.514444, 40); const hold = Math.round(g.end.heading + (Math.asin(Math.max(-0.5, Math.min(0.5, p.cross / tas))) * 180) / Math.PI + 360) % 360;
+    return `Wind ${Math.round(Math.abs(p.head))} kt ${p.head >= 0 ? 'head' : 'tail'}, ${Math.round(Math.abs(p.cross))} kt from ${p.cross > 0 ? 'right' : 'left'} · hold ${String(hold || 360).padStart(3, '0')}°`;
+  };
   const panel = hud.panels.create({ id: 'approach', title: 'Approach guide', x: 692, y: 400, width: 250, hint: 'F8' });
   const { canvas, ctx } = makeCanvas(300, 300);
   const info = h('div.app-info');
@@ -109,6 +117,7 @@ export function createApproachPanel(hud) {
       h('div', `${guide.airport.code} runway ${guide.end.id}${guide.end.ils ? ` · ILS ${guide.end.ils.frequency.toFixed(2)}` : ''}`),
       h('div', `${guide.distNm.toFixed(1)} nm · ${Math.round(guide.heightFt)} ft above runway`),
       h('div', `Speed ${Math.round(guide.ias)} kt (target ${guide.vref}) · sink ${Math.round(guide.sinkFpm)} fpm`),
+      h('div', windLine(guide)),
     );
     const tone = guide.score >= 80 ? 'good' : guide.score >= 55 ? 'ok' : 'bad';
     score.replaceChildren(h(`span.score-${tone}`, `Landing preview: ${guide.predictedGrade} · ${guide.score}`));

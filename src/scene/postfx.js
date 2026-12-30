@@ -188,7 +188,7 @@ void main() {
 }`;
 const FINAL_FRAG = `precision highp float; in vec2 vUv; flat in float vSun; out vec4 o;
 uniform sampler2D uSrc; uniform sampler2D uBloom; uniform float uBloomAmt; uniform float uAspect; uniform float uTime; uniform vec2 uSunUv; uniform vec3 uSunCol;
-uniform float uExposure; uniform vec4 uGrade; uniform vec3 uTint; uniform float uVignette; uniform float uGrain; uniform float uFringe; uniform float uNvg;
+uniform float uExposure; uniform vec4 uGrade; uniform vec3 uTint; uniform float uVignette; uniform float uGrain; uniform float uFringe; uniform float uNvg; uniform vec2 uPilot;
 uniform vec4 uHaze[2]; uniform vec4 uHazeDir[2];
 float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
@@ -232,6 +232,12 @@ void main() {
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   c = mix(vec3(0.5), c, uGrade.x); float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(y), c, uGrade.y) + uGrade.z * (1.0 - y);
+  if (uPilot.x + uPilot.y > 0.002) { // too much g: the colours fade and the sight closes in from the edges
+    float rim = length((vUv - vec2(0.5, 0.48)) * vec2(mix(1.0, uAspect, 0.7), 1.0)); float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(c, vec3(l), clamp(uPilot.x * 1.7, 0.0, 1.0)); float open = mix(1.7, 0.06, smoothstep(0.2, 1.0, uPilot.x));
+    c *= 1.0 - smoothstep(open * 0.55, open, rim) * clamp(uPilot.x * 2.2, 0.0, 0.97);
+    c = mix(c, vec3(l * 0.9 + 0.12, l * 0.16, l * 0.12), uPilot.y * (0.35 + 0.5 * smoothstep(0.1, 0.9, rim)));
+  }
   float g = h2(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
   if (uNvg > 0.5) { float l = c.g + g * 0.16; l *= 0.94 + 0.06 * sin(gl_FragCoord.y * 1.6); c = vec3(0.16, 1.0, 0.34) * l + vec3(0.6, 0.0, 0.45) * smoothstep(0.75, 1.0, l); c *= 1.0 - 0.75 * smoothstep(0.5, 0.95, length(vv)); }
   c += g * (uGrain * 0.07 + 1.0 / 255.0);
@@ -278,6 +284,7 @@ export class PostPipeline {
   constructor(renderer) {
     this.renderer = renderer;
     this.supported = !!renderer.extensions.get('EXT_color_buffer_float') || !!renderer.extensions.get('EXT_color_buffer_half_float');
+    this.pilot = new THREE.Vector2(); // grey-out, red-out
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
@@ -444,7 +451,7 @@ export class PostPipeline {
     const f = this.#mat('final', FINAL_FRAG, {
       uSrc: { value: null }, uBloom: { value: null }, uBloomAmt: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 }, uSunUv: { value: new THREE.Vector2() }, uSunCol: { value: atmosphere.uniforms.uAtmoSunCol.value },
       uClouds: { value: null }, uHasClouds: { value: 0 }, uFlare: { value: 0 }, uExposure: { value: 1 }, uGrade: { value: new THREE.Vector4() }, uTint: { value: new THREE.Vector3() },
-      uVignette: { value: 0 }, uGrain: { value: 0 }, uFringe: { value: 0 }, uNvg: { value: 0 }, uHaze: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uHazeDir: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+      uVignette: { value: 0 }, uGrain: { value: 0 }, uFringe: { value: 0 }, uNvg: { value: 0 }, uPilot: { value: this.pilot }, uHaze: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uHazeDir: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     }, null, { vertexShader: FINAL_VERT });
     const u = this.#bind(f, camera);
     const look = LOOKS[o.look] ?? LOOKS.natural;

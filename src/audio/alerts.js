@@ -79,5 +79,20 @@ export class AlertAudio {
     } catch { /* optional */ }
   }
 
+  /** A call-out that must be on time: replaces the previous call-out if that is still being spoken. */
+  speakNow(text) {
+    const vol = (this.settings.get('masterVolume') ?? 0.8) * (this.settings.get('voiceVolume') ?? 0.9);
+    if (!('speechSynthesis' in window) || vol <= 0) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (this.calling && synth.speaking && !synth.pending) synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.35; u.pitch = 0.7; u.volume = Math.min(1, vol);
+      u.onend = u.onerror = () => { if (this.calling === u) this.calling = null; };
+      this.calling = u;
+      synth.speak(u);
+    } catch { /* optional */ }
+  }
+
   dispose() { this.stall(false); }
 }

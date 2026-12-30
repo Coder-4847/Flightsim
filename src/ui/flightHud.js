@@ -1,6 +1,5 @@
 import { AlertAudio } from '../audio/alerts.js';
 import { getAudio } from '../audio/audioBus.js';
-import { computeApproach } from '../game/approachGuide.js';
 import { evaluate as evaluateWarnings } from '../game/warnings.js';
 import { h } from './dom.js';
 import { createChecklistPanel } from './hud/checklistPanel.js';
@@ -13,6 +12,9 @@ import { createTouchControls } from './touchControls.js';
 import { createApproachPanel, createPfdPanel } from './hud/instrumentPanels.js';
 import { createPadMenu } from './hud/padMenu.js';
 import { PanelManager, button } from './hud/panels.js';
+import { createLandingCard } from './hud/landingCard.js';
+import { createPathMarker } from './hud/pathMarker.js';
+import { Callouts } from '../game/callouts.js';
 import { createRadioPanel } from './hud/radioPanel.js';
 import { createSystemsPanel } from './hud/systemsPanel.js';
 
@@ -24,7 +26,7 @@ import { createSystemsPanel } from './hud/systemsPanel.js';
 const fmt = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : '--');
 const HOLD_SECONDS = 2.5;
 
-export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }) {
+export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, settings, input }) {
   const cell = (label, unit = '') => {
     const value = h('span.v', '--');
     const el = h('div.cell', h('span.l', label), value, unit && h('span.u', unit));
@@ -55,11 +57,16 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
   const crashReason = h('p.crash-reason');
   const crashNote = h('p.crash-note');
   const crashRestart = h('button.btn.primary', { onclick: onRestart }, 'Restart flight');
+  const crashReplay = h('button.btn', { onclick: () => onReplay(null) }, 'Watch replay');
   const crashSelect = h('button.btn', { onclick: onSelect }, 'Choose aircraft');
   const crashMenu = h('button.btn', { onclick: onMenu }, 'Main menu');
-  const crash = h('div.crash-card', { hidden: true, role: 'alertdialog', 'aria-label': 'Flight ended' }, crashTitle, crashReason, crashNote, h('div.crash-actions', crashRestart, crashSelect, crashMenu));
+  const crash = h('div.crash-card', { hidden: true, role: 'alertdialog', 'aria-label': 'Flight ended' }, crashTitle, crashReason, crashNote, h('div.crash-actions', crashRestart, crashReplay, crashSelect, crashMenu));
 
   const el = h('div.flight-hud', warnings, info, timeChip, toast, touchdown, subtitle, hint, strip, status, panelRoot, toolbar, crash);
+
+  const landing = createLandingCard({ onReplay: (at) => onReplay(at) });
+  const marker = createPathMarker();
+  el.append(marker, landing);
 
   // ---- shared context for the panels ----------------------------------------------------------------------------
   const audio = new AlertAudio(settings, getAudio(settings));
@@ -83,6 +90,7 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     toggleHud: () => setHudHidden(!hud.panels.hidden),
   };
 
+  const callouts = new Callouts(audio, settings);
   const radio = createRadioPanel(hud);
   const checklist = createChecklistPanel(hud);
   const engines = createEnginePanel(hud);
@@ -157,6 +165,11 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     touchdownTimer = setTimeout(() => touchdown.classList.remove('show'), 6500);
   };
 
+  el.showLanding = (report) => {
+    clearTimeout(touchdownTimer); touchdown.classList.remove('show');
+    landing.show(report, !!hud.session?.replay?.enabled);
+  };
+
   el.showHint = (text) => {
     hint.textContent = text;
     hint.classList.add('show');
@@ -171,7 +184,8 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     if (reason && c.survived) note = `${[...new Set(hud.model?.airframe.list() ?? [])].slice(0, 6).join(' · ')}${note ? `. ${note}` : ''}`;
     crashNote.textContent = note;
     crashNote.hidden = !note;
-    if (reason) { crashReason.textContent = reason; audio.stall(false); }
+    crashReplay.hidden = !hud.session?.replay?.enabled;
+    if (reason) { landing.close(); crashReason.textContent = reason; audio.stall(false); }
   };
 
   /** Game-mode context: where the mission panel gets its text and which upgrades are installed. */
@@ -201,6 +215,8 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     dashboard.rebuild();
     activeWarnings.clear();
     audio.stall(false);
+    landing.close();
+    callouts.reset();
     hud.panels.get('approach').close(); // the approach guide is on demand only (F8 or the Approach button)
     session.atc?.on('violation', (v) => el.showToast(`ATC: ${v.text}`));
     // First time on this device: open a sensible set of panels for the chosen mode.
@@ -257,7 +273,7 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
   // ---- warnings ----------------------------------------------------------------------------------------------------------------------
   const activeWarnings = new Map();
   function refreshWarnings(t, model, now) {
-    const list = evaluateWarnings(t, model, { gpws: !hud.perks || hud.perks.has('gpws'), runwayIncursion: hud.atc?.phase === 'taxi' && hud.atc.me?.onRunway && !hud.atc.clr?.lineup && !hud.atc.clr?.takeoff });
+    const list = evaluateWarnings(t, model, { guide: hud.guide, gpws: !hud.perks || hud.perks.has('gpws'), runwayIncursion: hud.atc?.phase === 'taxi' && hud.atc.me?.onRunway && !hud.atc.clr?.lineup && !hud.atc.clr?.takeoff });
     for (const w of list) {
       const known = activeWarnings.get(w.id);
       activeWarnings.set(w.id, { ...w, until: now + HOLD_SECONDS, fresh: !known });
@@ -312,6 +328,7 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     touch.update();
     el.classList.toggle('has-dash', showDash);
     if (!model) return;
+    t.route = hud.controls?.waypoints.list ?? null;
     t.wpt = hud.controls?.waypoints.to(model) ?? null; // the compass dials mark the active waypoint
     dashboard.update(t, showDash);
     refreshWarnings(t, model, now);
@@ -320,7 +337,9 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     const session = hud.session;
     const atc = session.atc;
     const assigned = atc?.enabled && atc.ctx?.approachAirport ? { airport: atc.ctx.approachAirport, endId: atc.ctx.approachEnd } : null;
-    hud.guide = computeApproach(model, model.nav.airports, assigned, t);
+    hud.guide = session.refreshGuide(assigned, t);
+    marker.update(model, hud.guide, settings, session.flightScene.camera);
+    callouts.update(t, model, hud.guide);
     if (++navTick % 2 === 0) {
       const course = hud.guide ? { x: hud.guide.end.threshold.x, z: hud.guide.end.threshold.z, heading: hud.guide.end.heading } : null;
       model.nav.course = course;

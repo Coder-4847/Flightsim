@@ -16,8 +16,9 @@ export const SURFACES = {
 
 export const WEATHER_PRESETS = {
   calm: { speed: 0, direction: 0, gust: 0 },
-  breeze: { speed: 8, direction: 0, gust: 1.5 }, // headwind down a north-south runway
-  crosswind: { speed: 14, direction: 90, gust: 3 }, // from the east
+  // `direction` is relative to the runway in use: 0 blows straight down it (a headwind), 90 from the right.
+  breeze: { speed: 8, direction: 0, gust: 1.5 },
+  crosswind: { speed: 14, direction: 90, gust: 3 },
   gusty: { speed: 12, direction: 20, gust: 6 },
 };
 
@@ -50,9 +51,10 @@ export class SimWorld {
     this.setSky(sky);
   }
 
-  /** `preset`: key of WEATHER_PRESETS. Wind direction is where the wind blows FROM, in degrees. */
-  setWeather(preset) {
-    this.weather = WEATHER_PRESETS[preset] ?? WEATHER_PRESETS.calm;
+  /** `preset`: key of WEATHER_PRESETS; `runwayHeading` turns its direction into a compass direction the wind blows FROM. */
+  setWeather(preset, runwayHeading = 0) {
+    const w = WEATHER_PRESETS[preset] ?? WEATHER_PRESETS.calm;
+    this.weather = { ...w, direction: (w.direction + runwayHeading) % 360 };
     this.#update();
   }
 

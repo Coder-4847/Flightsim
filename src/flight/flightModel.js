@@ -9,6 +9,7 @@ import { LandingGear } from './gear.js';
 import { AircraftSystems } from './systems.js';
 import { SpecialSystems } from './special.js';
 import { DamageModel } from './damage.js';
+import { Feel } from './feel.js';
 import { DEG, FPM, G, KT, approach, clamp } from './units.js';
 
 // 6-DOF rigid-body flight model.
@@ -86,6 +87,7 @@ export class FlightModel {
     this.stallWarning = false;
     this.refCg = spec.cg.ref;
     this.damageEnabled = true; // false: overspeed, over-g, hard landings and scrapes do not destroy the aircraft
+    this.feel = new Feel(spec);
     this.airframe = new DamageModel(spec, this);
     this.reset({ mode: 'runway' });
   }
@@ -179,6 +181,8 @@ export class FlightModel {
     this.fuel = init.fuel ?? spec.mass.fuelStart;
     this.damage = { overspeed: 0, overG: 0, landing: 0, scrape: 0 };
     this.airframe.reset();
+    this.feel.reset();
+    this.dropBias = 0;
     this.strikeReported = false;
     this.nzPeak = 1;
     this.w.set(0, 0, 0);
@@ -186,6 +190,7 @@ export class FlightModel {
     this.gear.touchdown = null;
     this.gear.strike = null;
     this.gear.wasOnGround = false;
+    this.gear.airTime = 1;
     this.gear.weightOnWheels = false;
     this.stalled = false;
     this.controls.pitch = this.controls.roll = this.controls.yaw = this.controls.trim = 0;
@@ -327,6 +332,7 @@ export class FlightModel {
     const sp = this.special;
     air.cl = _cl.cl * ge.liftFactor * sp.clK;
     air.separation = _cl.separation;
+    air.ge = 1 - ge.inducedFactor; // 0 in free air .. 1 on the ground
     const a = spec.aero;
     const gear = this.gear.extension;
     air.cd = a.cd0 + flap.cd + a.gearCd * gear
@@ -344,7 +350,8 @@ export class FlightModel {
     const flap = flapConfig(this.derived, this.surfaces.flap, _flap);
     const dh = this.#cgFraction() - this.refCg; // CG aft of the reference reduces stability
     const stallSign = Math.sign(air.alpha) || 1;
-    return a.cm0 + flap.cm + a.cmAlpha * air.alpha + a.cmq * qHat + air.cl * dh - 0.22 * air.separation * stallSign;
+    return a.cm0 + flap.cm + a.cmAlpha * air.alpha + a.cmq * qHat + air.cl * dh - 0.22 * air.separation * stallSign
+      - 0.018 * (air.ge ?? 0) * clamp(air.cl, 0, 2); // close to the ground the tail loses downwash and the nose wants to drop
   }
 
   /** Ratio of dynamic pressure at the tail to free-stream (propeller slipstream raises it). */
@@ -491,7 +498,11 @@ export class FlightModel {
         + a.cmDe * (ctl.elevatorUp * DEG) * elevFrac * tailRatio * (1 - 0.4 * sep);
       const M = qbar * S * cbar * cm;
       // Roll (right wing down positive). Stalled wings lose roll damping (autorotation).
-      const cl = a.clBeta * air.beta + a.clp * (1 - 1.5 * sep) * pHat + a.clr * rHat
+      // One wing always lets go first: which one depends on the sideslip and on the rolling that is already there.
+      if (sep > 0.5 && !this.gear.weightOnWheels) this.dropBias = clamp(this.dropBias + (Math.sign(pHat * 4 + air.beta + 0.02 * Math.sin(this.time * 0.7)) - this.dropBias) * dt * 1.5, -1, 1);
+      else this.dropBias *= 1 - Math.min(1, dt * 3);
+      const drop = this.dropBias * 0.014 * clamp((sep - 0.5) * 2.5, 0, 1) * (sp.on.vector ? 0.2 : 1);
+      const cl = drop + a.clBeta * air.beta + a.clp * (1 - 1.5 * sep) * pHat + a.clr * rHat
         + a.clDa * ailFrac * (ctl.aileron * DEG) * (1 - 0.65 * sep) + a.clDr * rudFrac * (ctl.rudder * DEG) * tailRatio + this.airframe.roll;
       const Lroll = qbar * S * b * cl;
       // Yaw (nose right positive).
@@ -533,6 +544,18 @@ export class FlightModel {
     this.gear.update(dt, { pos: this.pos, vel: this.vel, q: this.q, w: this.w, mass, time: this.time }, gearCtl, this.world, _gearForce, _gearTorque);
     _force.add(_gearForce);
     _torque.add(_gearTorque);
+
+    // Buffet: the airframe trembles when the flow breaks away or a shock sits on the wing.
+    if (!settling) {
+      const feel = this.feel;
+      feel.update(dt, this, air);
+      const shake = feel.buffet * clamp(Math.sqrt(9000 / mass), 0.3, 1.1);
+      if (shake > 0.01) {
+        const t = this.time;
+        this.w.x += shake * 1.5 * Math.sin(t * 61 + 2 * Math.sin(t * 7.3)) * dt * 6;
+        this.w.z += shake * 0.8 * Math.sin(t * 73 + 2 * Math.sin(t * 5.1)) * dt * 6;
+      }
+    }
 
     // Turbulence kicks the aircraft in all three axes; light aircraft feel it more than heavy ones.
     if (this.world.gustAccel) {
@@ -582,6 +605,7 @@ export class FlightModel {
       td.fpm = sink / FPM;
       td.grade = gradeLanding(sink, lim);
       this.events.push({ type: 'touchdown', ...td });
+      this.feel.jolt(0.15 + sink / 3.2);
       if (sink > lim.hardLanding && this.damageEnabled) dmg.landing = Math.min(1, dmg.landing + 0.35);
     }
     const strike = this.gear.strike;

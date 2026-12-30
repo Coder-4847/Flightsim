@@ -32,6 +32,8 @@ import { createModeSelect } from './ui/modeSelect.js';
 import { createSavesScreen } from './ui/savesScreen.js';
 import { createShopScreen } from './ui/shopScreen.js';
 import { createHud } from './ui/hud.js';
+import { createReplayBar } from './ui/replayBar.js';
+import { windParts } from './game/landingReport.js';
 import { createLoadingScreen, createMainMenu, createPauseMenu } from './ui/mainMenu.js';
 import { ScreenManager } from './ui/screens.js';
 import { createSettingsScreen } from './ui/settingsScreen.js';
@@ -79,11 +81,36 @@ function boot() {
   const hud = createHud();
   const flightHud = createFlightHud({
     settings, input,
+    onReplay: (at) => openReplay(at),
     onRestart: () => restartFlight(),
     onSelect: () => leaveToMenu(runner.active ? modeScreenFor() : 'setup'),
     onMenu: () => leaveToMenu(),
   });
   uiRoot.append(hud, flightHud);
+  // ---- replay ------------------------------------------------------------
+  const replayBar = createReplayBar({ getSession: () => session, onExit: () => closeReplay() });
+  flightHud.append(replayBar);
+  /** `at`: recording time of a landing to watch, or null for the last half minute (a crash) or the whole recording. */
+  const openReplay = (at = null) => {
+    if (!session.model || session.replaying) return;
+    if (!session.replay.enabled) { flightHud.showToast('The replay is off (Settings, Gameplay)'); return; }
+    const crashed = !!session.model.crashed;
+    const from = at != null ? Math.max(0, at - 14) : crashed ? session.replay.end - 25 : null;
+    if (!session.startReplay(from, at != null ? 'landing' : 'auto')) { flightHud.showToast('Nothing recorded yet'); return; }
+    clearTimeout(crashTimer); flightHud.setCrash(null); input.releaseAll();
+    flightHud.classList.add('replaying'); replayBar.open();
+    if (!state.is(GameState.FLYING)) state.go(GameState.FLYING);
+  };
+  const closeReplay = () => {
+    if (!session.replaying) return;
+    session.stopReplay(); flightHud.classList.remove('replaying'); replayBar.close();
+    engineSound.attach(session.model);
+    const c = session.model.crashed;
+    if (c) flightHud.setCrash(c.reason, '', c);
+    else state.go(GameState.PAUSED); // never drop the player back into a moving aircraft unprepared
+  };
+  session.onReplaySound = (kind, e) => { if (kind === 'touchdown') audio.touchdown(e.sink ?? 0); else if (kind === 'damage') audio.damage(e); else if (!e.survived) audio.crash(); };
+  session.onLanding = (report) => { if (settings.get('aid_report') && !session.model?.crashed) flightHud.showLanding(report); };
   const loadingScreen = createLoadingScreen();
   let settingsReturn = 'main';
 
@@ -126,6 +153,7 @@ function boot() {
   const clearCrash = () => { clearTimeout(crashTimer); flightHud.setCrash(null); };
   const restartFlight = () => {
     clearTimeout(crashTimer);
+    flightHud.classList.remove('replaying'); replayBar.close();
     session.restart();
     engineSound.attach(session.model);
     if (runner.active) runner.attach();
@@ -208,6 +236,7 @@ function boot() {
   const debrief = createDebrief();
   screens.register('debrief', debrief);
   const pauseMenu = createPauseMenu({
+    onReplay: () => openReplay(),
     onResume: () => state.go(GameState.FLYING),
     onRestart: restartFlight,
     onSettings: () => openSettings('pause'),
@@ -306,7 +335,7 @@ function boot() {
   let hudCounter = 0;
   const loop = new GameLoop({
     update: (dt) => {
-      if (state.is(GameState.FLYING)) {
+      if (state.is(GameState.FLYING) && !session.replaying) {
         session.update(dt);
         handleEvents();
         runner.update(dt);
@@ -315,10 +344,11 @@ function boot() {
     render: (alpha, frameDt) => {
       if (!state.is(GameState.FLYING, GameState.PAUSED) || !flightScene.built) return;
       session.render(state.is(GameState.PAUSED) ? 1 : alpha, frameDt);
+      if (session.replaying) { replayBar.update(); if (++hudCounter % 3 === 0) engineSound.update(0.05, session.model.telemetry); return; }
       if (++hudCounter % 3 === 0 && session.model) updateHud();
     },
     onFrame: (frameDt) => {
-      loop.timeScale = state.is(GameState.FLYING) && session.model ? session.controls.time.scale : 1;
+      loop.timeScale = state.is(GameState.FLYING) && session.model && !session.replaying ? session.controls.time.scale : 1;
       if (state.is(GameState.FLYING)) adaptive.frame(frameDt);
       if (state.is(GameState.FLYING, GameState.PAUSED)) input.pollGamepad();
       fpsFrames++;
@@ -332,7 +362,14 @@ function boot() {
     },
   });
 
-  const WIND_TEXT = { calm: '', breeze: 'WIND 8 kt headwind', crosswind: 'WIND 14 kt crosswind', gusty: 'WIND 12 kt gusting 18' };
+  /** The wind where the aircraft is, as the pilot feels it. */
+  function windText(w, heading) {
+    const kt = Math.hypot(w.x, w.z) / 0.514444;
+    if (kt < 1.5) return '';
+    const p = windParts(w, heading); const from = Math.round(((Math.atan2(-w.x, w.z) * 180) / Math.PI + 360) % 360 / 10) * 10 || 360;
+    const side = Math.abs(p.cross) < 2 ? '' : ` ${Math.round(Math.abs(p.cross))} from ${p.cross > 0 ? 'right' : 'left'}`;
+    return `WIND ${String(from).padStart(3, '0')}°/${Math.round(kt)}${side}`;
+  }
   function updateHud() {
     const m = session.model;
     const tel = m.telemetry;
@@ -341,7 +378,7 @@ function boot() {
       fixedGear: !m.spec.gear.retractable,
       assist: settings.get('flightAssist'),
       gearSpeed: m.spec.speeds.vapp * 1.4,
-      windText: WIND_TEXT[settings.get('weather')],
+      windText: windText(session.windAtCamera, tel.heading),
       cameraLabel: `${session.cameras.mode} camera`,
       cameraMode: session.cameras.mode,
     });
@@ -415,6 +452,7 @@ function boot() {
 
     switch (to) {
       case GameState.MENU:
+        flightHud.classList.remove('replaying'); replayBar.close();
         saves.autosave('menu');
         runner.clear();
         flightHud.setMode(null);
@@ -470,6 +508,8 @@ function boot() {
   });
 
   input.on('press', (action) => {
+    if (session.replaying) return;
+    if (action === 'replay' && state.is(GameState.FLYING)) { openReplay(); return; }
     if (state.is(GameState.FLYING)) flightHud.handleAction(action);
     if (action === 'screenshot' && state.is(GameState.FLYING, GameState.PAUSED) && flightScene.built) {
       // Render and read the canvas in the same task so the buffer is still valid.
@@ -491,7 +531,7 @@ function boot() {
   });
   window.addEventListener('keydown', (e) => {
     // Enter restarts after a crash.
-    if (e.code === 'Enter' && session.model?.crashed && state.is(GameState.FLYING)) restartFlight();
+    if (e.code === 'Enter' && session.model?.crashed && !session.replaying && state.is(GameState.FLYING)) restartFlight();
   });
 
   // Auto-pause when the tab loses focus mid-flight.
@@ -546,5 +586,5 @@ function boot() {
   loop.start();
 
   // Handle for debugging and automated playtests.
-  window.__flightsim = { stage, state, settings, bindings, input, scene: flightScene, session, setupScreen, startFlight, hud: flightHud, saves, runner, launch, screens, openScreen, showDebrief, audio, engineSound };
+  window.__flightsim = { loop, stage, state, settings, bindings, input, scene: flightScene, session, setupScreen, startFlight, hud: flightHud, saves, runner, launch, screens, openScreen, showDebrief, audio, engineSound };
 }

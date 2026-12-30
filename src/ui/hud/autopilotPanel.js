@@ -16,6 +16,7 @@ export function createAutopilotPanel(hud) {
   const hdgBtn = button('HDG', { onClick: () => mode('lat', 'HDG'), tooltip: 'Fly the heading bug' });
   const navBtn = button('NAV', { onClick: () => mode('lat', 'NAV'), tooltip: 'Track to the selected airport' });
   const altBtn = button('ALT', { onClick: () => mode('vert', 'ALT'), tooltip: 'Hold or capture the selected altitude' });
+  const vnavBtn = button('VNAV', { onClick: () => mode('vert', 'VNAV'), tooltip: 'Follow the altitudes of the route: climbs now, descends in time' });
   const vsBtn = button('V/S', { onClick: () => mode('vert', 'VS'), tooltip: 'Climb or descend at the selected rate to the altitude' });
   const flcBtn = button('FLC', { onClick: () => mode('vert', 'FLC'), tooltip: 'Climb or descend to the altitude at the selected speed' });
   const machBtn = button('MACH', { onClick: () => { const a = ap(); a.mach = a.mach ? null : Math.round(hud.model.telemetry.mach * 20) / 20; if (a.mach) a.at = true; refresh(); }, tooltip: 'Hold a Mach number instead of a speed in knots' });
@@ -42,7 +43,7 @@ export function createAutopilotPanel(hud) {
     row('V/S', ...adjusters('vs', 500, 100)),
     row('Speed', ...adjusters('ias', 10, 5)),
     row('Lateral', hdgBtn, navBtn, airportSel),
-    row('Vertical', altBtn, vsBtn, flcBtn, machBtn, autolandBtn),
+    row('Vertical', altBtn, vnavBtn, vsBtn, flcBtn, machBtn, autolandBtn),
     h('div.ap-sep'),
     row('Time', h('div.ap-times', ...timeBtns)),
     timeNote,
@@ -55,7 +56,8 @@ export function createAutopilotPanel(hud) {
     if (key === 'hdg') a.hdg = ((a.hdg + d) % 360 + 360) % 360;
     else if (key === 'ias' && a.mach) a.mach = Math.min(12, Math.max(0.3, Math.round((a.mach + (Math.abs(d) >= 10 ? 0.1 : 0.05) * Math.sign(d)) * 100) / 100));
     else { const [lo, hi] = range(key); a[key] = Math.min(hi, Math.max(lo, a[key] + d)); }
-    if (key === 'hdg' && a.lat === 'NAV') a.lat = 'HDG';
+    if (key === 'hdg' && (a.lat === 'NAV' || a.lat === 'HOLD')) a.lat = 'HDG';
+    if (key === 'alt' && a.vert === 'VNAV') a.vert = 'ALT';
     if (key === 'vs' && a.on && a.vert !== 'GS') a.vert = 'VS';
     refresh();
   }
@@ -64,10 +66,13 @@ export function createAutopilotPanel(hud) {
     if (!a.on) return hud.toast('Engage the autopilot first');
     const tel = hud.model.telemetry;
     if (axis === 'lat') {
-      if (value === 'NAV' && !a.nav) return hud.toast('Choose an airport to navigate to');
+      if (value === 'NAV') { if (!a.nav) return hud.toast('Set a route on the chart (M) or choose an airport'); hud.controls.followRoute(); return refresh(); }
       a.lat = value;
       if (value === 'HDG') a.hdg = Math.round(tel.heading) % 360;
       a.appr = false;
+    } else if (value === 'VNAV') {
+      if (!hud.controls.waypoints.hasAltitudes) return hud.toast('Give a waypoint an altitude on the chart (M) first');
+      a.vert = 'VNAV'; a.at = true;
     } else if (value === 'VS') {
       a.vert = 'VS';
       if (Math.abs(a.vs) < 100) a.vs = a.alt > tel.altitudeFt ? 1000 : -1000;
@@ -82,8 +87,9 @@ export function createAutopilotPanel(hud) {
     const ap_ = hud.model?.nav.airports.find((x) => x.code === airportSel.value);
     const a = ap();
     hud.controls.landAt = ap_ ?? null; // AUTO LAND goes there too
+    hud.controls.waypoints.clear(); // direct to the airport replaces the route
     if (!ap_) { a.nav = null; if (a.lat === 'NAV') a.lat = 'HDG'; return; }
-    a.nav = { x: ap_.x, z: ap_.z, name: ap_.name ?? ap_.code };
+    a.nav = hud.controls.waypoints.add(ap_.x, ap_.z, ap_.code, { kind: 'airport' });
     if (a.on) { a.lat = 'NAV'; hud.toast(`Direct to ${ap_.code}`); } else hud.toast(`${ap_.code} selected: engage the autopilot (\\)`);
     refresh();
   }
@@ -119,6 +125,7 @@ export function createAutopilotPanel(hud) {
     apprBtn.classList.toggle('on', a.on && (a.appr || a.lat === 'LOC'));
     hdgBtn.classList.toggle('on', a.on && a.lat === 'HDG');
     navBtn.classList.toggle('on', a.on && a.lat === 'NAV');
+    vnavBtn.classList.toggle('on', a.on && a.vert === 'VNAV');
     altBtn.classList.toggle('on', a.on && a.vert === 'ALT');
     vsBtn.classList.toggle('on', a.on && a.vert === 'VS');
     flcBtn.classList.toggle('on', a.on && a.vert === 'FLC');

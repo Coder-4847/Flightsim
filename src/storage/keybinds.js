@@ -81,6 +81,7 @@ export const ACTIONS = [
   a('map_toggle', 'Open the chart (pauses)', 'HUD', ['KeyM']),
   a('checklist_toggle', 'Toggle checklist', 'HUD', ['KeyK']),
 
+  a('replay', 'Watch the replay', 'Game', ['F1']),
   a('screenshot', 'Save a screenshot', 'Game', ['PrintScreen', 'F12']),
   a('pause', 'Pause', 'Game', ['Escape', 'KeyP'], ['Start']),
 ];

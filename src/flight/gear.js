@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aquaplane, roughness } from './feel.js';
 import { G, approach, clamp } from './units.js';
 
 // Landing gear and body-contact model. Each wheel is a spring-damper strut with
@@ -33,6 +34,7 @@ export class LandingGear {
     this.touchdown = null; // last touchdown event
     this.strike = null; // last body strike event {speed, sink, load}
     this.wasOnGround = false;
+    this.airTime = 1; // seconds since a wheel last touched
 
     const travel = spec.travel;
     const kTotal = (refMass * G) / (0.4 * travel); // ~40% of travel used when static
@@ -94,6 +96,7 @@ export class LandingGear {
       : 1;
     _qInv.copy(q).invert();
     _w.copy(w).applyQuaternion(q); // body rates -> world
+    const speed = Math.hypot(vel.x, vel.z);
     let anyContact = false;
     let maxSink = 0;
 
@@ -103,8 +106,9 @@ export class LandingGear {
         _r.copy(wh.pos).applyQuaternion(q);
         _p.copy(pos).add(_r);
         _v.copy(_w).cross(_r).add(vel);
-        const ground = world.groundHeight(_p.x, _p.z);
-        const pen = ground - _p.y;
+        let pen = world.groundHeight(_p.x, _p.z) - _p.y;
+        const surf = pen > -0.1 ? world.surface(_p.x, _p.z) : null;
+        if (surf && speed > 1) pen += roughness(_p.x, _p.z, surf.rolling) * Math.min(1, speed / 12);
         wh.compression = clamp(pen, 0, wh.travel);
         if (pen <= 0) {
           wh.load = 0;
@@ -132,9 +136,8 @@ export class LandingGear {
         _right.crossVectors(_f, UP);
         const vf = _v.dot(_f);
         const vs = _v.dot(_right);
-        const surf = world.surface(_p.x, _p.z);
         wh.slip = vs;
-        const roll = surf.rolling + (wh.burst ? 0.09 : 0); const grip = surf.friction * (wh.burst ? 0.55 : 1);
+        const roll = surf.rolling + (wh.burst ? 0.09 : 0); const grip = surf.friction * (wh.burst ? 0.55 : 1) * aquaplane(world.wetness ?? 0, speed);
 
         const brake = wh.brakeable ? (wh.name === 'mainLeft' ? ctl.brakeLeft : ctl.brakeRight) : 0;
         let fx = -n * (roll * Math.tanh(vf / 0.6) + this.spec.brakeMu * brake * (wh.burst ? 0.4 : 1) * Math.tanh(vf / 0.12));
@@ -179,9 +182,11 @@ export class LandingGear {
     if (strikeLoad > 0) this.strike = { sink: strikeSink, load: strikeLoad };
 
     this.weightOnWheels = anyContact;
-    if (anyContact && !this.wasOnGround) {
+    if (!anyContact) this.airTime += dt;
+    if (anyContact && !this.wasOnGround && this.airTime > 0.5) { // a wheel skipping over a bump is not a landing
       this.touchdown = { sink: maxSink, time: state.time, speed: vel.length() };
     }
+    if (anyContact) this.airTime = 0;
     this.wasOnGround = anyContact;
   }
 }

@@ -145,7 +145,7 @@ export function createDashboard(hud) {
   const AP = {
     ap: apBtn('AP', 'Autopilot on / off (\\): holds heading and altitude', () => hud.controls.perform('autopilot_toggle')),
     at: apBtn('A/T', 'Autothrottle holds the speed (/)', () => hud.controls.perform('autothrottle_toggle')),
-    nav: apBtn('NAV', 'Follow the route from the chart (M), or fly to the selected airport', needAp((a) => { if (!a.nav) return hud.toast('Set a waypoint on the chart (M) first'); a.lat = a.lat === 'NAV' ? 'HDG' : 'NAV'; })),
+    nav: apBtn('NAV', 'Follow the route from the chart (M), or fly to the selected airport', needAp((a) => { if (!a.nav) return hud.toast('Set a waypoint on the chart (M) first'); if (a.lat === 'NAV') { a.lat = 'HDG'; a.hdg = Math.round(hud.model.telemetry.heading) % 360; if (a.vert === 'VNAV') a.vert = 'ALT'; } else hud.controls.followRoute(); })),
     appr: apBtn('APPR', 'Capture the runway ahead and fly its glide path', needAp((a) => a.toggleApproach())),
     to: apBtn('AUTO T/O', 'Automatic take-off from the runway (Enter)', () => hud.controls.autoTakeoff()),
     land: apBtn('AUTO LAND', 'Fly to the chosen or nearest airport and land to a full stop (Enter)', () => hud.controls.autoLand()),
@@ -163,7 +163,7 @@ export function createDashboard(hud) {
   };
   const WIN = {
     spd: knob('SPD', 'kt', 'Speed for the autothrottle and climbs', (a, n) => { if (a.mach) a.mach = clamp(+(a.mach + n * 0.02).toFixed(2), 0.3, hud.model.spec.limits.mmo ?? 0.9); else a.ias = clamp(a.ias + n * 5, 40, hud.model.spec.limits.vne); }),
-    hdg: knob('HDG', '°', 'Heading to fly', (a, n) => { a.hdg = (((a.hdg + n * (Math.abs(n) > 1 ? 1 : 5)) % 360) + 360) % 360; if (a.lat === 'NAV') a.lat = 'HDG'; }),
+    hdg: knob('HDG', '°', 'Heading to fly', (a, n) => { a.hdg = (((a.hdg + n * (Math.abs(n) > 1 ? 1 : 5)) % 360) + 360) % 360; if (a.lat === 'NAV' || a.lat === 'HOLD') a.lat = 'HDG'; }),
     alt: knob('ALT', 'ft', 'Altitude to climb or descend to', (a, n) => { a.alt = clamp(a.alt + n * 500, 0, hud.model.spec.ceiling ?? 45000); if (a.on && a.vert !== 'VS' && a.vert !== 'TO' && a.vert !== 'GS') a.vert = 'ALT'; }),
   };
   const apMode = h('div.d-mode', 'AP OFF');
@@ -177,7 +177,7 @@ export function createDashboard(hud) {
     WIN.hdg.val.textContent = a.on ? pad3(a.hdg) : '---';
     WIN.alt.val.textContent = a.on ? Math.round(a.alt) : '---';
     const lit = (b, on) => b.classList.toggle('on', !!on);
-    lit(AP.ap, a.on); lit(AP.at, a.at); lit(AP.nav, a.on && a.lat === 'NAV'); lit(AP.appr, a.on && (a.appr || a.lat === 'LOC'));
+    lit(AP.ap, a.on); lit(AP.at, a.at); lit(AP.nav, a.on && (a.lat === 'NAV' || a.lat === 'HOLD')); lit(AP.appr, a.on && (a.appr || a.lat === 'LOC'));
     lit(AP.to, a.on && a.auto === 'TAKEOFF'); lit(AP.land, a.on && a.auto === 'LAND'); lit(AP.ga, a.on && a.auto === 'GO-AROUND'); lit(AP.lvl, a.on && a.auto === 'LEVEL');
     const ground = m.telemetry.onGround;
     AP.to.hidden = !ground; AP.land.hidden = ground;

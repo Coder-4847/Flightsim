@@ -293,7 +293,7 @@ export class EngineSound {
     this.rollLp.frequency.setTargetAtTime(Math.min(scrape ? 5200 : 1400, 110 + gs * (scrape ? 60 : 9)), t, 0.1); // metal on tarmac screams
     this.rollGain.gain.setTargetAtTime(scrape && gs > 1 ? clamp01(0.35 + gs / 40) * 1.6 : tel.onGround && !model.crashed ? clamp01(gs / 45) * 0.9 : 0, t, 0.08);
     // Buffet and servos.
-    this.buffetGain.gain.setTargetAtTime(tel.stalled && !tel.onGround ? 0.8 : tel.stallWarning ? 0.2 : 0, t, 0.1);
+    this.buffetGain.gain.setTargetAtTime(model.crashed ? 0 : clamp01(model.feel.stall * 0.9 + model.feel.mach * 0.6 + model.feel.config * 0.45 + model.feel.air * 0.12) * 0.9, t, 0.1);
     const moving = Math.abs(tel.flaps - this.last.flaps) > 0.01 || Math.abs(tel.gear - this.last.gear) > 0.002;
     this.servoGain.gain.setTargetAtTime(moving ? 0.07 : 0, t, 0.06);
     this.servo.frequency.setTargetAtTime(moving ? 140 + 40 * Math.sin(t * 6) : 140, t, 0.1);

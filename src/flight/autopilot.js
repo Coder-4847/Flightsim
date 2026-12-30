@@ -3,8 +3,10 @@ import { isa } from './atmosphere.js';
 
 // A general-purpose autopilot that flies any aircraft in the roster by moving the same stick and
 // throttle the pilot uses.
-//   lateral:  HDG (heading bug), NAV (track to a chosen airport or point), LOC (localiser, from APPR)
-//   vertical: ALT (hold / capture), VS (vertical speed to the altitude), GS (glide slope, from APPR)
+//   lateral:  HDG (heading bug), NAV (the legs of the route, or straight to a chosen airport), HOLD (circles over a point at
+//             the end of the route), LOC (localiser, from APPR)
+//   vertical: ALT (hold / capture), VS (vertical speed to the altitude), VNAV (the altitudes of the route: climbs at once,
+//             comes down 3 degrees in time), GS (glide slope, from APPR)
 //   autothrottle holds an indicated airspeed.
 //   automatic flights: takeoff() from the runway to the selected altitude, land() from anywhere to a full stop,
 //   goAround(), and level() to recover from any attitude. Unpowered types (spec.glider) fly an energy-managed spiral
@@ -37,7 +39,10 @@ export class Autopilot {
     this.alt = 3000;
     this.vs = 0;
     this.ias = 120;
-    this.nav = null; // { x, z, name }
+    this.nav = null; // { x, z, name, from?: start of the leg }
+    this.route = null; // the Waypoints object, for VNAV
+    this.hold = null; // { x, z, name } circled in HOLD
+    this.runway = null; // { airport, endId } the armed approach is for (from the route), or null for the runway ahead
     this.target = null; // { airport, endId } of the captured approach
     this.mach = null; // when set, the autothrottle and climbs hold this Mach number
     this.autoland = true; // approaches continue to a full stop
@@ -91,6 +96,9 @@ export class Autopilot {
     this.lat = 'HDG';
     this.vert = 'ALT';
     this.appr = false;
+    this.runway = null;
+    this.hold = null;
+    this.descending = false;
     this.lastIas = tel.iasTrue;
     this.vsInt = 0; this.gliding = false; this.out.brake = 0; this.out.yaw = null; this.climbIas = this.glideIas = null;
     this.#note('Autopilot engaged', 'info');
@@ -226,8 +234,42 @@ export class Autopilot {
   /** Arm or cancel the approach mode. */
   toggleApproach() {
     this.appr = !this.appr;
+    this.runway = null;
     if (!this.appr && (this.lat === 'LOC' || this.vert === 'GS')) { this.lat = 'HDG'; this.vert = 'ALT'; this.target = null; }
     this.#note(this.appr ? 'Approach armed: it captures the localiser and glide slope' : 'Approach cancelled', 'info');
+  }
+
+  /** The route reached the approach: arm it for that runway. */
+  armApproach(target, model) {
+    this.appr = true; this.runway = target;
+    if (this.at) { this.mach = null; this.ias = Math.round((model.spec.speeds.vapp * 1.35) / 5) * 5; }
+    this.#note(`Approach armed: runway ${target.endId}`, 'info');
+  }
+
+  /** The end of the route: circle there until told otherwise. */
+  holdAt(point) {
+    this.lat = 'HOLD'; this.hold = { ...point, side: 0 };
+    this.#note(`End of route: holding over ${point.name}`, 'info');
+  }
+
+  /** The next altitude on the route and how to get there: { alt, vs } in feet and feet per minute. */
+  #vnav(model, tel, prof) {
+    const list = this.route?.list ?? []; let dist = 0; let x = model.pos.x; let z = model.pos.z; const gs = Math.max(Math.hypot(model.vel.x, model.vel.z), 25); let goal = null;
+    for (const w of list) {
+      dist += Math.hypot(w.x - x, w.z - z); x = w.x; z = w.z;
+      if (w.alt == null || w.kind === 'runway') continue;
+      const diff = w.alt - tel.altitudeFt;
+      goal = { alt: w.alt, diff, slope: Math.atan2(-diff / FT, Math.max(dist - 600, 200)) / DEG }; // + = down
+      break;
+    }
+    if (!goal) return { alt: this.alt, vs: null };
+    if (goal.diff > 100) return { alt: goal.alt, vs: prof.vsUp };
+    if (goal.diff < -100) {
+      this.descending = goal.slope > 2.6 || (this.descending && goal.slope > 1.2);
+      return this.descending ? { alt: goal.alt, vs: -gs * Math.tan(clamp(goal.slope, 1, 6) * DEG) * 196.85 } : { alt: Math.round(tel.altitudeFt / 100) * 100, vs: 0, wait: true };
+    }
+    this.descending = false;
+    return { alt: goal.alt, vs: null };
   }
 
   /** Call every physics step. Runs its control loops at 20 Hz and holds the output in between. */
@@ -249,6 +291,11 @@ export class Autopilot {
     if (this.auto === 'TAKEOFF' && tel.onGround) return this.#takeoffRoll(step, model, controls, tel, prof);
     if (this.phase === 'ROLLOUT') return this.#rollout(step, model, controls, tel);
     if ((tel.stallWarning || tel.stalled) && this.auto !== 'LEVEL' && this.phase !== 'FLARE' && !(this.auto && tel.aglFt < 400 && !tel.stalled)) { this.disengage('Autopilot disconnected: stall warning', 'warn'); return false; }
+    // A gust can set the wheels down before the round-out begins: that is a landing too.
+    if (tel.onGround && this.vert === 'GS' && this.autoland && this.target && !this.phase) {
+      const e = this.target.airport.runways.flatMap((r) => r.ends).find((x) => x.id === this.target.endId);
+      if (e) { this.phase = 'FLARE'; this.line = { x: e.threshold.x, z: e.threshold.z, heading: e.heading }; }
+    }
     if (tel.onGround && this.phase === 'FLARE') { this.phase = 'ROLLOUT'; this.#note('Touchdown: rolling out', 'info'); return this.#rollout(step, model, controls, tel); }
     if (tel.onGround && tel.groundSpeed > 20) { this.disengage('Autopilot off: on the ground', 'info'); return false; }
     if (!tel.powered && spec.cockpit.panel !== 'steam') { /* fly on: the autopilot is electro-mechanical here */ }
@@ -257,7 +304,7 @@ export class Autopilot {
     // ---- approach logic ----
     let guide = null;
     // Once captured the autopilot stays on its own runway, however the aircraft is aligned later.
-    if (this.appr || this.lat === 'LOC' || this.auto === 'LAND') guide = computeApproach(model, model.nav.airports, this.lat === 'LOC' || this.auto === 'LAND' ? this.target : null, tel);
+    if (this.appr || this.lat === 'LOC' || this.auto === 'LAND') guide = computeApproach(model, model.nav.airports, this.lat === 'LOC' || this.auto === 'LAND' ? this.target : this.runway, tel);
     if (this.auto === 'LAND') this.#landing(model, controls, tel, prof, guide, step);
     if (this.appr && guide && this.lat !== 'LOC' && guide.distM < 28000 && Math.abs(guide.locDeg) < 3.5 && guide.headingDiff < 60) {
       this.lat = 'LOC';
@@ -265,6 +312,17 @@ export class Autopilot {
       this.#note(`Localiser captured: runway ${guide.end.id}`, 'info');
     }
     if (this.lat === 'LOC' && !guide) { this.lat = 'HDG'; this.hdg = Math.round(tel.heading); this.appr = false; this.#note('Localiser lost', 'warn'); }
+    // On a route the approach begins at its first fix: be down to a speed that can make the turn there.
+    const next = this.lat === 'NAV' ? this.route?.active : null;
+    if (next?.approach && next.kind !== 'runway' && this.at && !this.slowed) {
+      const slow = Math.round((spec.speeds.vapp * 1.35) / 5) * 5; const gs = Math.max(model.air.tas, 25); const decel = prof.heavy ? 0.45 : 0.7; const vEnd = (slow / Math.max(tel.iasTrue, 1)) * gs;
+      const need = Math.max(0, (gs * gs - vEnd * vEnd) / (2 * decel)) + this.route.lead(model) + 1500;
+      if (Math.hypot(next.x - model.pos.x, next.z - model.pos.z) < need) { this.slowed = true; if (slow < this.ias || this.mach) { this.mach = null; this.ias = slow; this.#note(`Slowing to ${slow} kt for the approach`, 'info'); } }
+    }
+    if (!next?.approach) this.slowed = false;
+    // Too high on the localiser: go down to meet the glide path from above, or go around when it is too late for that.
+    this.above = this.lat === 'LOC' && this.appr && this.vert !== 'GS' && !!guide && guide.gsDots >= 1 && guide.distM < 25000;
+    if (this.above && this.autoland && this.runway && guide.distM < 3500) { this.#note('Too high for the approach: going around', 'warn'); this.goAround(model, controls); return true; }
     if (this.lat === 'LOC' && this.vert !== 'GS' && guide && guide.gsDots < 1.0 && guide.gsDots > -1.5 && guide.distM < 25000) {
       this.vert = 'GS';
       this.#note('Glide slope captured', 'info');
@@ -287,8 +345,26 @@ export class Autopilot {
     if (this.lat === 'NAV' && this.nav) {
       const dx = this.nav.x - model.pos.x;
       const dz = this.nav.z - model.pos.z;
+      const dist = Math.hypot(dx, dz);
       hdgT = (Math.atan2(dx, -dz) / DEG + 360) % 360;
-      if (Math.hypot(dx, dz) < 700) { this.lat = 'HDG'; this.hdg = Math.round(hdgT) % 360; this.#note(`Reached ${this.nav.name ?? 'the waypoint'}`, 'info'); }
+      const f = this.route?.active === this.nav ? this.route.from : null;
+      if (f) { // stay on the line between the two waypoints, not just pointed at the next one
+        const lx = this.nav.x - f.x; const lz = this.nav.z - f.z; const leg = Math.hypot(lx, lz);
+        if (leg > 1500 && dist > 1200) {
+          const course = Math.atan2(lx, -lz) / DEG; const off = (-(model.pos.x - f.x) * lz + (model.pos.z - f.z) * lx) / leg; // + = right of the line
+          const ahead = clamp(model.air.tas * 14, 700, 6000);
+          if (Math.abs(off) < dist * 1.2) hdgT = wrap(course - clamp(Math.atan2(off, ahead) / DEG, -45, 45));
+        }
+      }
+      if (!f && dist < 700) this.holdAt(this.nav);
+    } else if (this.lat === 'HOLD' && this.hold) {
+      // Circle: aim along the tangent, corrected towards the radius of a comfortable turn.
+      const dx = model.pos.x - this.hold.x; const dz = model.pos.z - this.hold.z; const r = Math.max(Math.hypot(dx, dz), 1);
+      const R = Math.max(1200, (model.air.tas ** 2) / (G * Math.tan(Math.min(prof.bankMax, 22) * DEG)) * 1.15);
+      if (!this.hold.side) this.hold.side = Math.sign(dx * model.vel.z - dz * model.vel.x) || 1; // + = clockwise seen from above
+      const out = Math.atan2(dx, -dz) / DEG;
+      hdgT = wrap(out + this.hold.side * (90 + clamp(((r - R) / R) * 70, -70, 80)));
+      this.holdBank = r < R * 1.6 ? (this.hold.side * Math.atan(model.air.tas ** 2 / (G * R))) / DEG : 0;
     } else if (this.lat === 'LOC' && guide) {
       hdgT = guide.end.heading - clamp(guide.lateral * 0.03, -30, 30);
     }
@@ -301,6 +377,7 @@ export class Autopilot {
     // The faster the aircraft, the more bank a heading change needs.
     this.bankT = clamp(err * Math.max(1, model.air.tas / (this.plan?.leg === 'FINAL' ? (spec.glider ? 28 : 50) : 170)), -bankMax, bankMax);
     if (this.lat === 'RTE' && this.ffBank) this.bankT = clamp(this.ffBank + err * 1.2, -bankMax, bankMax);
+    if (this.lat === 'HOLD' && this.holdBank) this.bankT = clamp(this.holdBank + err * 0.9, -bankMax, bankMax);
     if (this.lat === 'LVL') this.bankT = 0;
     this.out.yaw = null;
     if (this.phase === 'FLARE' && model.agl - model.gear.height < 5) this.out.yaw = clamp(angle(this.line.heading - tel.heading) * 0.06, -0.5, 0.5);
@@ -313,11 +390,20 @@ export class Autopilot {
       const gsFpm = -tel.groundSpeed * 0.514444 * 0.0524 / 0.00508; // sink for a 3 degree path
       const wantAlt = (guide.airport.elevation + 12 + Math.max(0, guide.distM) * Math.tan(3 * DEG)) * FT;
       vsT = clamp(gsFpm + (wantAlt - alt) * 3, -1500, 600); // close a height error in about 20 s
+    } else if (this.above) {
+      vsT = -Math.max(tel.groundSpeed * 0.514444 * Math.tan(clamp(guide.gsAngle + 1.2, 4, 7) * DEG) * 196.85, 500);
     } else if (this.vert === 'TO') {
       vsT = this.#climb(model, controls, tel, prof);
     } else if (this.vert === 'FLC') {
       vsT = altErr > 0 ? this.#speedClimb(model, tel, prof) : -prof.vsDown * 0.6;
       if (Math.abs(altErr) < Math.max(100, Math.abs(tel.vsFpm) * 0.12)) { this.vert = 'ALT'; this.#note(`Altitude capture ${this.alt} ft`, 'info'); }
+    } else if (this.vert === 'VNAV') {
+      const v = this.#vnav(model, tel, prof);
+      this.alt = v.alt;
+      if (v.vs == null) { const d = v.alt - alt; vsT = clamp(d * 0.9, -prof.vsDown, prof.vsUp) * (Math.abs(d) < 120 ? Math.max(0.15, Math.abs(d) / 120) : 1); }
+      else if (v.vs > 0) vsT = Math.min(v.vs, Math.max(300, (v.alt - alt) * 3)) * clamp((tel.iasTrue - spec.speeds.vapp * 1.1) / 15, 0.1, 1);
+      else vsT = Math.max(v.vs, -prof.vsDown * 1.3);
+      if (!this.route?.list.some((w) => w.alt != null && w.kind !== 'runway')) { this.vert = 'ALT'; this.alt = Math.round(alt / 100) * 100; }
     } else if (this.vert === 'RTE') {
       vsT = this.rteVs;
     } else if (this.vert === 'LVL') {
@@ -417,10 +503,11 @@ export class Autopilot {
       this.at = !spec.glider; this.ias = Math.round(Math.min(tel.iasTrue + 20, spec.speeds.cruise) / 5) * 5;
       if (spec.speeds.climbMach > 1 && tel.mach > 1) this.mach = Math.round(tel.mach * 20) / 20;
       this.lat = this.lat === 'RWY' ? 'HDG' : this.lat;
+      if (this.lat === 'NAV' && this.route?.hasAltitudes) this.vert = 'VNAV';
       this.#note(`Climb complete: holding ${this.alt} ft`, 'info');
       return 0;
     }
-    if (tel.aglFt > 500 && this.lat === 'RWY') this.lat = 'HDG';
+    if (tel.aglFt > 500 && this.lat === 'RWY') this.lat = this.route?.active && this.nav ? 'NAV' : 'HDG'; // a route is waiting: follow it
     // Straight after lift-off hold a gentle climb; then trade height for the climb speed.
     if (tel.aglFt < 400) return clamp(300 + (tel.iasTrue - spec.speeds.vr) * 60, 300, spec.glider ? 20000 : Math.min(prof.vsUp, 2500));
     return this.#speedClimb(model, tel, prof);

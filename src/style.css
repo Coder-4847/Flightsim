@@ -901,7 +901,7 @@ body.reduce-motion .d-ann.flash { opacity: 1; }
 .chart-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 .chart-read { position: absolute; right: 10px; top: 10px; padding: 4px 10px; font-size: 12px; font-variant-numeric: tabular-nums; color: #e4f5ff; background: rgba(6, 11, 22, 0.8); border-radius: 4px; pointer-events: none; }
 .chart-read:empty { display: none; }
-.chart-side { width: 250px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #0b0a09; border-radius: 6px; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255, 244, 220, 0.07); overflow: auto; }
+.chart-side { width: 310px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #0b0a09; border-radius: 6px; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255, 244, 220, 0.07); overflow: auto; }
 .chart-side-title { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .chart-wpts { display: flex; flex-direction: column; gap: 5px; }
 .chart-wpt { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 6px; align-items: center; padding: 6px 8px; background: #151413; border: 1px solid #2a2825; border-radius: 5px; font-size: 12px; }
@@ -1014,3 +1014,34 @@ body.chart-open .tc, body.chart-open .hud-panels { display: none; }
 .pips i { width: 14px; height: 6px; border-radius: 2px; background: #ffffff1f; display: block; }
 .pips i.on { background: var(--accent); }
 .tune-row .btn { white-space: nowrap; }
+
+/* ---- landing report, replay, flight path marker ---------------------------------- */
+.landing-card { position: absolute; right: 16px; top: 84px; width: 336px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; zoom: var(--hud-scale); background: rgba(8, 12, 20, 0.93); border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: 10px; opacity: 0; transform: translateX(24px); transition: opacity 260ms ease, transform 260ms ease; z-index: 30; }
+.landing-card[hidden], .replay-bar[hidden], .landing-card canvas[hidden] { display: none; }
+.landing-card.show { opacity: 1; transform: none; }
+.landing-card[data-tone='ok'] { border-left-color: var(--warn); } .landing-card[data-tone='bad'] { border-left-color: var(--danger); }
+.landing-card { max-height: calc((100dvh - 100px) / var(--hud-scale, 1)); overflow-y: auto; scrollbar-width: thin; }
+.landing-card * { pointer-events: auto; }
+.lr-head { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+.lr-score { font-size: 42px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.lr-title { font-size: 16px; font-weight: 700; } .lr-stars { color: #f0c45a; letter-spacing: 2px; font-size: 14px; } .lr-where { color: var(--muted); font-size: 11px; }
+.lr-x { align-self: start; padding: 2px 8px; }
+.lr-rows { display: flex; flex-direction: column; font-size: 12px; } .lr-row { display: grid; grid-template-columns: 1fr auto 34px; gap: 10px; padding: 3px 0; border-bottom: 1px solid rgba(120, 140, 170, 0.16); }
+.lr-v { color: var(--muted); font-variant-numeric: tabular-nums; } .lr-c { text-align: right; color: var(--good); } .lr-c[data-bad='1'] { color: var(--warn); }
+.lr-facts { font-size: 11px; color: var(--muted); } .lr-actions { margin-top: 6px; }
+.flight-hud.wreck .landing-card { display: none; }
+body.touch-on .landing-card { top: 60px; }
+.path-marker { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; will-change: transform; color: #7ff0c0; filter: drop-shadow(0 0 2px #000); }
+.path-marker[hidden] { display: none; } .path-marker svg { display: block; width: 100%; height: 100%; }
+.path-marker[data-tone='warn'] { color: var(--warn); }
+.replay-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(960px, calc(100vw - 24px)); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; background: rgba(8, 12, 20, 0.88); border: 1px solid var(--line); border-radius: 12px; pointer-events: auto; z-index: 40; }
+.replay-bar * { pointer-events: auto; }
+.rp-row { display: flex; align-items: center; gap: 12px; } .rp-tools { flex-wrap: wrap; justify-content: space-between; } .rp-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.rp-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: var(--danger); } .rp-play { width: 40px; } .rp-time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); min-width: 84px; text-align: right; }
+.rp-track { position: relative; flex: 1; } .rp-slider { width: 100%; display: block; accent-color: var(--accent); }
+.rp-marks { position: absolute; left: 8px; right: 8px; top: -3px; height: 5px; pointer-events: none; } .rp-marks i { position: absolute; width: 5px; height: 5px; margin-left: -2px; border-radius: 50%; background: var(--good); pointer-events: none; } .rp-marks i[data-kind='crash'], .rp-marks i[data-kind='damage'] { background: var(--danger); }
+.flight-hud.replaying > :not(.replay-bar):not(.toast) { display: none !important; }
+.chart-totals { padding: 8px 10px; font-size: 12px; font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); } .chart-totals.bad { color: var(--danger); } .chart-totals[hidden], .chart-card[hidden] { display: none; }
+.chart-wpt-keys { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; } .chart-wpt-keys .chart-alt { min-width: 66px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--accent); } .chart-wpt-keys .hbtn:nth-of-type(3) { margin-left: auto; }
+.chart-card { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; } .chart-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .chart-card-sub { color: var(--muted); }
+.chart-rwy { display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 8px; align-items: center; padding: 4px 6px; border-radius: 6px; background: rgba(120, 140, 170, 0.08); } .chart-rwy.best { background: rgba(98, 230, 180, 0.12); } .chart-rwy span:nth-of-type(2) { grid-column: 2; color: var(--muted); font-size: 11px; } .chart-rwy .hbtn { grid-column: 3; grid-row: 1 / 3; }

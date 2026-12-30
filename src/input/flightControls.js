@@ -30,7 +30,8 @@ export class FlightControls {
     this.autopilot = new Autopilot();
     this.time = new TimeControl();
     this.waypoints = new Waypoints();
-    this.waypoints.onReach = (w) => this.#toast(`${w.name} reached${this.waypoints.active ? `, next ${this.waypoints.active.name}` : ''}`);
+    this.autopilot.route = this.waypoints;
+    this.waypoints.onReach = (w) => this.#reached(w);
     this.watchTimer = 0;
     this.look = { x: 0, y: 0 }; // analog look (right stick orbits the chase camera)
     this.onToast = null; // (text) => void
@@ -55,6 +56,14 @@ export class FlightControls {
     this.waypoints.clear();
     this.autopilot.onEvent = (text, level) => this.#toast(text, level);
     this.time.onChange = (scale, reason) => this.#toast(reason ?? `Time ×${scale}`);
+  }
+
+  /** A waypoint went by: say so, arm the approach at its first fix, hold at the end of the route. */
+  #reached(w) {
+    const next = this.waypoints.active; const ap = this.autopilot; const flying = ap.on && ap.lat === 'NAV';
+    this.#toast(`${w.name} reached${next ? `, next ${next.name}` : ''}`);
+    if (w.approach && w.kind !== 'runway' && flying && !ap.appr) ap.armApproach(w.approach, this.model);
+    if (!next) { ap.nav = null; if (flying) ap.holdAt(w); }
   }
 
   setSystems(systems) {
@@ -125,6 +134,14 @@ export class FlightControls {
     if (m.spec.glider && !m.special.has.has('rocket') && !m.special.has.has('booster')) return this.#toast('This aircraft lands only: it is launched or dropped into the air');
     if (!this.autopilot.takeoffReady(m)) return this.#toast('Automatic take-off: line up on a runway first');
     this.autopilot.takeoff(m, this);
+  }
+
+  /** Autopilot: fly the route, with its altitudes when it has any. */
+  followRoute() {
+    const ap = this.autopilot;
+    if (!ap.on || !ap.nav) return;
+    ap.lat = 'NAV'; ap.appr = false; ap.auto = ap.plan = null;
+    if (this.waypoints.hasAltitudes) { ap.vert = 'VNAV'; ap.at = !this.model.spec.glider; this.#toast('Following the route and its altitudes'); } else { if (!['ALT', 'VS', 'FLC'].includes(ap.vert)) { ap.vert = 'ALT'; ap.alt = Math.round(this.model.telemetry.altitudeFt / 100) * 100; } this.#toast(`Following the route: ${ap.nav.name}`); }
   }
 
   /** Fly to an airport (default: the selected one, else the nearest that is long enough) and land. */
@@ -201,7 +218,7 @@ export class FlightControls {
 
   #onPress(action) {
     const m = this.model;
-    if (!m || m.crashed) return;
+    if (!m || m.crashed || this.blocked) return; // blocked: a replay is running
     const c = m.controls;
     if (action.startsWith('feature_')) {
       const id = this.featureKeys(m)[Number(action.slice(8)) - 1];
@@ -402,7 +419,9 @@ export class FlightControls {
     }
     if (input.enabled && touch.rudder) yaw = clamp(touch.yaw, -1, 1);
     this.waypoints.update(m);
-    if (this.waypoints.active) this.autopilot.nav = this.waypoints.active; // NAV mode follows the route
+    // NAV mode follows the route; when it is cleared the aircraft keeps its heading.
+    const ap = this.autopilot; ap.nav = this.waypoints.active;
+    if (!ap.nav && ap.lat === 'NAV') { ap.lat = 'HDG'; ap.hdg = Math.round(m.telemetry.heading) % 360; if (ap.vert === 'VNAV') { ap.vert = 'ALT'; ap.alt = Math.round(m.telemetry.altitudeFt / 100) * 100; } }
     // The autopilot flies the stick while it is engaged (the pilot's stick only disconnects it).
     this.#drainSpecial(m);
     const apOn = this.autopilot.update(dt, m, this, input);

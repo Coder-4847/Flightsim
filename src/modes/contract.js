@@ -1,4 +1,3 @@
-import { WEATHER_PRESETS } from '../flight/world.js';
 import { crashPenalty, comfortTier, missionPayout, vipLandingFactor, vipPayout } from './economy.js';
 import { describeGoal, goalMet, missionById, missionUnlocked, resolveMission, MISSIONS } from './missions.js';
 import { ComfortMeter, VIP_CONTRACTS, resolveVip, vipById } from './vip.js';
@@ -6,14 +5,9 @@ import { ComfortMeter, VIP_CONTRACTS, resolveVip, vipById } from './vip.js';
 // Career missions and VIP escorts share one flow: fly the aircraft you are given from A (optionally
 // past some waypoints) to B, land, and be paid on a scale that depends on how well you did.
 
-const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-
-/** The runway end facing most nearly into the wind. */
-export function pickEnd(airport, weatherId) {
-  const wind = WEATHER_PRESETS[weatherId] ?? WEATHER_PRESETS.calm;
-  const ends = airport.runways[0].ends;
-  if (!wind.speed) return ends[0];
-  return ends.reduce((best, e) => (angDiff(e.heading, wind.direction) < angDiff(best.heading, wind.direction) ? e : best), ends[0]);
+/** The runway end a contract starts from. The wind presets are relative to the runway in use (see flight/world.js), so any end does. */
+export function pickEnd(airport) {
+  return airport.runways[0].ends[0];
 }
 
 const hashId = (id) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -36,7 +30,7 @@ export class ContractMode {
     const d = this.def;
     const gate = this.plan.startMode === 'gate' && d.startMode === 'runway';
     return {
-      aircraftId: d.aircraft, mapId: d.map, airportCode: d.from, endId: pickEnd(d.fromAirport, d.weatherPreset).id,
+      aircraftId: d.aircraft, mapId: d.map, airportCode: d.from, endId: pickEnd(d.fromAirport).id,
       startMode: gate ? 'gate' : d.startMode, hour: d.hour, sky: d.sky, weather: d.weatherPreset, fuelKg: d.fuelKg, seed: hashId(d.id),
       liveryId: 'factory', tuning: this.runner.saves.tuningFor(d.aircraft),
     };

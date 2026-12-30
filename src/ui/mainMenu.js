@@ -95,7 +95,7 @@ export function createLoadingScreen() {
   return el;
 }
 
-export function createPauseMenu({ onResume, onRestart, onSettings, onQuit }) {
+export function createPauseMenu({ onResume, onReplay, onRestart, onSettings, onQuit }) {
   const context = h('p.pause-context');
   const restart = h('button.btn', { onclick: onRestart }, 'Restart flight');
   const quit = h('button.btn.danger', { onclick: onQuit }, 'Quit to menu');
@@ -106,6 +106,7 @@ export function createPauseMenu({ onResume, onRestart, onSettings, onQuit }) {
       h('nav.menu-list',
         h('button.btn.primary', { onclick: onResume }, 'Resume'),
         restart,
+        h('button.btn', { onclick: onReplay }, 'Watch replay'),
         h('button.btn', { onclick: onSettings }, 'Settings'),
         quit,
       ),

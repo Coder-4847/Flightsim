@@ -360,7 +360,7 @@ export function mfdMap(ctx, w, h, t, model) {
   if (t.wpt) {
     // Route leg to the active waypoint (the map is track-up, so world offsets are drawn in the rotated frame).
     ctx.strokeStyle = '#ff5dd0'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]);
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo((t.wpt.x - px) * pxPerM, (t.wpt.z - pz) * pxPerM); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(0, 0); for (const w of t.route?.length ? t.route : [t.wpt]) ctx.lineTo((w.x - px) * pxPerM, (w.z - pz) * pxPerM); ctx.stroke(); ctx.setLineDash([]);
   }
   ctx.restore();
   // Labels stay upright: rotate each anchor into screen space.

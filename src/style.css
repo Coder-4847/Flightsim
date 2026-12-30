@@ -234,7 +234,7 @@ h1, h2, h3, h4, p { margin: 0; }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); letter-spacing: 0.04em;
 }
 .flight-hud .warn { white-space: nowrap; }
-.flight-hud .warnings { position: absolute; top: 64px; left: 50%; transform: translateX(-50%) scale(var(--hud-scale)); display: flex; gap: 8px; transform-origin: top center; }
+.flight-hud .warnings { position: absolute; top: 64px; left: 50%; transform: translateX(-50%) scale(var(--hud-scale)); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; width: max-content; max-width: 60vw; transform-origin: top center; }
 .flight-hud .warn {
   padding: 6px 14px; border-radius: 6px; font-weight: 700; letter-spacing: 0.12em; font-size: 14px;
   background: rgba(6, 11, 22, 0.85); border: 1px solid var(--line);
@@ -884,6 +884,8 @@ body.reduce-motion .d-ann.flash { opacity: 1; }
 
 /* The crash menu sits low so the wreck stays in view. */
 .crash-card { top: auto; bottom: 190px; transform: translateX(-50%); width: min(620px, 94vw); padding: 14px 18px; gap: 8px; background: linear-gradient(180deg, #1d1c1a, #131211); border: 1px solid #050504; box-shadow: 0 20px 40px -14px #000, inset 0 0 0 1px #3a2020; border-radius: 8px; }
+.flight-hud.wreck .crash-card { bottom: 36px; }
+.crash-card.survived h2 { color: var(--accent); }
 .crash-card h2 { font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase; }
 .crash-actions { flex-direction: row; margin-top: 2px; }
 .crash-actions .btn { flex: 1; padding: 9px 8px; font-size: 13px; }

@@ -97,6 +97,11 @@ export class Airframe {
         const nm = this.node(D.name ?? `${b.name}.door`, { pivot: h0.toArray(), axis: ax.toArray(), kind: D.kind ?? 'door', parent: D.parent ?? node, pair: D.pair ?? pair, data: { open, group: b.group ?? b.name, ...(D.data ?? {}) } });
         const { rim, back } = thicken(g, D.t ?? 0.018); this.parts.push({ node: nm, mat: 'skin', geo: g, pair: D.pair ?? pair, lod: 2, chart }); this.put(nm, b.mat ?? 'bay', merge(rim, back), { lod: 2 }); this.outline(chart.set, pr, D.poly, 'door');
       }
+      // Skin the doors leave open is closed by panels on the legs: shown once the gear is stowed.
+      if (b.group === 'gear' || (b.doors ?? []).some((D) => D.kind === 'gearDoor')) {
+        const rest = inn.clone(); for (const D of b.doors ?? []) cutOut(rest, D.poly, axes, () => true); let area = 0; for (let t = 0; t < rest.i.length; t += 3) { const [p, q, r] = [0, 1, 2].map((k) => V(rest.p[rest.i[t + k] * 3], rest.p[rest.i[t + k] * 3 + 1], rest.p[rest.i[t + k] * 3 + 2])); area += q.sub(p).cross(r.sub(p)).length() / 2; }
+        if (area > 2e-3) { const nm = this.node(`${b.name}.cover`, { kind: 'gearCover', parent: node, pair, data: {} }); this.parts.push({ node: nm, mat: 'skin', geo: compact(rest), pair, lod: 2, chart }); }
+      }
     }
     for (const c of this.comps) this.parts.push({ node: c.node, mat: c.mat, geo: c.geo, pair: !c.single, lod: 2, chart: { set: c.chart, mode: c.mode, lr: c.lr }, static: true });
     this.#zones(); this.#bake(); this.log.push(`built in ${((Date.now() - t0) / 1000).toFixed(1)} s`); return this;
@@ -124,7 +129,7 @@ export class Airframe {
   /** Light occlusion (hemisphere rays) and heating exposure per vertex. Right side only; the left is a mirror image. */
   #bake() {
     const stat = new Geo(); const kinds = (n) => this.nodes.get(n).kind; const isStatic = (p) => ['static', 'zone', 'pod'].includes(kinds(p.node)) && !GLASS.has(p.mat);
-    for (const p of this.parts) { if (p.geo.i.length % 3) throw new Error('bad mesh'); if (!isStatic(p)) continue; stat.add(p.geo); if (p.pair) stat.add(p.geo.clone().mirror()); }
+    for (const p of this.parts) { if (p.geo.i.length % 3) throw new Error('bad mesh'); if (!isStatic(p) || p.soft) continue; stat.add(p.geo); if (p.pair) stat.add(p.geo.clone().mirror()); }
     const S = new Solid(stat); const dirs = []; const N = process.env.QUICK ? 10 : 30; for (let k = 0; k < N; k++) { const u = (k + 0.5) / N; const r = Math.sqrt(u); const a = k * 2.399963; dirs.push([r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - u)]); }
     const reach = this.o.reach ?? 2.2; const ray = new THREE.Ray(); const n = V(); const t = V(); const b = V();
     const groups = new Map(); for (const p of this.parts) if (!isStatic(p)) { if (!groups.has(p.node)) groups.set(p.node, new Geo()); groups.get(p.node).add(p.geo); }

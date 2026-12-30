@@ -27,7 +27,7 @@ export function evaluate(t, model, extra = {}) {
   if (t.overspeed) add('overspeed', 'red', 'OVERSPEED', 'master');
   if (air && t.aglFt < 2500 && extra.gpws !== false) {
     const clear = terrainClearance(model, 12);
-    if (clear < 40 && t.vsFpm < 300 && t.iasTrue > 70) add('terrain', 'red', 'TERRAIN — PULL UP', 'gpws:pull up');
+    if (clear < 40 && !(model.airframe?.sliding > 0 && t.aglFt < 25) && t.vsFpm < 300 && t.iasTrue > 70) add('terrain', 'red', 'TERRAIN — PULL UP', 'gpws:pull up');
     else if (t.aglFt < 1000 && t.vsFpm < -2400) add('sink', 'amber', 'SINK RATE', 'gpws:sink rate');
   }
   if (air && Math.abs(t.bank) > 55 && t.aglFt > 150) add('bank', 'amber', 'BANK ANGLE', 'caution');

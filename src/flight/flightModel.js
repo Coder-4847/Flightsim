@@ -34,6 +34,8 @@ const _inertia = new THREE.Vector3();
 const _flap = {};
 const _cl = {};
 
+
+const _fv = new THREE.Vector3(); const _fq = new THREE.Quaternion(); const _fe = new THREE.Euler();
 export class FlightModel {
   constructor(spec, world) {
     this.spec = spec;
@@ -367,8 +369,17 @@ export class FlightModel {
   }
 
   // ---- simulation step ------------------------------------------------------------
+  /** After a ditching: plough to a stop through the water, then float, rocking gently, with the belly under. */
+  #afloat(dt) {
+    this.prevPos.copy(this.pos); this.prevQ.copy(this.q); const v = this.vel; const t = (this.floatT = (this.crashed.floatT ?? 0) + dt); this.crashed.floatT = t;
+    const s = Math.hypot(v.x, v.z); const keep = s > 0.05 ? Math.max(0, 1 - ((0.32 * s + 1.4) * dt) / s) : 0; v.x *= keep; v.z *= keep; this.pos.x += v.x * dt; this.pos.z += v.z * dt;
+    const belly = Math.min(...this.spec.strike.filter((p) => Math.abs(p.z) < 0.5).map((p) => p.y)); const wave = Math.min(1, t / 4); const y = this.world.groundHeight(this.pos.x, this.pos.z) - belly * 0.35 + Math.sin(t * 1.1) * 0.12 * wave; this.pos.y += (y - this.pos.y) * Math.min(1, dt * 1.3); v.y = 0;
+    const f = _fv.set(1, 0, 0).applyQuaternion(this.q); const yaw = Math.atan2(-f.z, f.x); const dig = Math.min(0.09, s * 0.0016) + (this.spec.gear.retractable ? 0 : 0.04);
+    _fq.setFromEuler(_fe.set(Math.sin(t * 0.8) * 0.025 * wave, yaw, -dig + Math.sin(t * 0.9 + 1) * 0.012 * wave, 'YZX')); this.q.slerp(_fq, Math.min(1, dt * 1.6));
+  }
+
   step(dt, settling = false) {
-    if (this.crashed) return;
+    if (this.crashed) { if (this.crashed.survived && this.crashed.water) this.#afloat(dt); return; }
     const spec = this.spec;
     const c = this.controls;
     this.prevPos.copy(this.pos);
@@ -577,8 +588,9 @@ export class FlightModel {
     // Any touch of open water ends the flight, before the airframe checks that describe hard ground.
     if ((this.gear.weightOnWheels || this.gear.strikeLoad > 0) && this.world.isWater?.(this.pos.x, this.pos.z)) {
       // A calm, flat touch at low speed is a ditching people get out of; anything else breaks up.
-      const v = this.vel.length(); const flat = Math.abs(this.#bank()) < 0.22 && this.#pitch() > -0.05; const calm = -this.vel.y < this.airframe.data.fatal * 0.6 && v < this.spec.speeds.vapp * KT * 1.35 && flat && this.gear.extension < 0.5;
-      return calm ? this.#crash('Ditched in the water', { survived: true, water: true, hurt: -this.vel.y > 2.5, repair: 0.8 }) : this.#crash(v > 45 || -this.vel.y > 5 ? 'Crashed into the water' : 'Sank after hitting the water', { water: true });
+      const v = this.vel.length(); const flat = Math.abs(this.#bank()) < 0.22 && this.#pitch() > -0.05; const dug = this.gear.extension > 0.5; // wheels dig in and pitch it over: only a slow touch is survivable, with bruises
+      const calm = -this.vel.y < this.airframe.data.fatal * 0.6 && v < this.spec.speeds.vapp * KT * (dug ? 1.12 : 1.35) && flat;
+      return calm ? this.#crash('Ditched in the water', { survived: true, water: true, hurt: dug || -this.vel.y > 2.5, repair: 0.8 }) : this.#crash(v > 45 || -this.vel.y > 5 ? 'Crashed into the water' : 'Sank after hitting the water', { water: true });
     }
     if (strike) {
       if (!this.strikeReported) {

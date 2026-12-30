@@ -45,6 +45,10 @@ export class CrashFx {
       if (Math.random() < dt * V * 1.1 * this.fire.k) this.fire.add(_p, _v.set(vel.x * 0.25 + rnd(2), wet ? 5 : 1.5, vel.z * 0.25 + rnd(2)), { life: 2.6, s0: 0.8, s1: 4 + V * 0.05, dark: wet ? 0 : 0.35, alpha: 0.32, rise: 0.4 });
     };
     if (V > 4 && !model.crashed) { for (const s of model.gear.strikes) if (s.load > 0) scrape(s.pos, 1); for (const w of model.gear.wheels) if (w.burst && !w.gone && w.onGround) scrape(w.pos, 0.35); }
+    if (V > 3 && model.crashed?.water) { // ploughing through the sea: sheets of spray off the nose and both wings
+      this.spray = (this.spray ?? 0) + dt * V * 1.5 * this.fire.k; const n = Math.min(16, this.spray | 0); this.spray -= n; const L = view.spec.geometry.length; const half = view.spec.wing.span / 2; const B = clamp(L / 18, 0.5, 2.4);
+      for (let i = 0; i < n; i++) { const side = Math.random() < 0.5 ? 1 : -1; this.#at(view, _d.set(L * (0.3 - Math.random() * 0.45), 0, side * Math.random() * half * 0.35)); _p.y = this.ground(_p.x, _p.z) + 0.2; const out = _v.set(0, 0, side).applyQuaternion(view.root.quaternion).multiplyScalar(V * (0.1 + Math.random() * 0.16)); out.y = 2 + V * (0.05 + Math.random() * 0.1); out.x += vel.x * 0.45; out.z += vel.z * 0.45; this.fire.add(_p, out, { life: 1.4 + Math.random() * 1.2, s0: 0.7 * B, s1: 3.2 * B, dark: 0, alpha: 0.5, rise: -7, drag: 0.5 }); }
+    }
     // Glowing air streams back from the nose and the leading edges of a hypersonic aircraft.
     const T = model.special.edgeT ?? 0; const plasma = model.crashed || model.telemetry.mach < 3 ? 0 : clamp((T - 1000) / 900, 0, 1) * clamp(model.pos.y > 78000 ? 0 : 1, 0, 1);
     if (plasma > 0.02) {

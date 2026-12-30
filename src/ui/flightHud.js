@@ -281,7 +281,7 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
   let navTick = 0;
   el.update = (t, extra) => {
     const model = hud.model;
-    el.classList.toggle('wreck', !!model.crashed && !model.crashed.survived);
+    el.classList.toggle('wreck', !!model.crashed);
     const now = performance.now() / 1000;
     cells.ias.value.textContent = fmt(t.ias);
     cells.alt.value.textContent = fmt(t.altitudeFt);

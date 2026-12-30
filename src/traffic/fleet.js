@@ -30,6 +30,7 @@ const _axis = new THREE.Vector3();
 function pose(level, gearUp) {
   for (const o of level.nodes.values()) {
     const d = o.userData.def;
+    if (d.kind === 'gearCover') o.visible = gearUp;
     if (gearUp && ['gear', 'strut', 'wheel'].includes(d.kind)) o.visible = false;
     if (d.kind === 'ventral' || d.kind === 'booster') o.visible = false;
     if (d.kind === 'gearDoor' && !gearUp && d.data?.stay) o.quaternion.setFromAxisAngle(_axis.set(...d.axis), d.data.open * Math.PI / 180);

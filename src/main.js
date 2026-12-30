@@ -351,7 +351,7 @@ function boot() {
     if (!events.length) return;
     runner.handleEvents(events);
     for (const e of events) {
-      if (e.type === 'touchdown') { flightHud.showTouchdown(e); audio.touchdown(e.sink ?? 0); }
+      if (e.type === 'touchdown') { if (!session.model.airframe.wrecked) flightHud.showTouchdown(e); audio.touchdown(e.sink ?? 0); }
       else if (e.type === 'strike') flightHud.showToast('Airframe strike! Check your pitch attitude');
       else if (e.type === 'damage') {
         session.onDamage(e); flightHud.showToast(e.text); audio.damage(e);

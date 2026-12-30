@@ -7,7 +7,7 @@ import {
 
 export function newRig() {
   return {
-    ailerons: [], elevators: [], rudders: [], flaps: [], speedbrakes: [], props: [], fans: [], burners: [],
+    ailerons: [], elevators: [], rudders: [], flaps: [], speedbrakes: [], props: [], fans: [], burners: [], elevons: [], splits: [], morphs: [],
     gear: { fixed: false, nose: null, mains: [], doors: [] },
     lights: { nav: [], strobes: [], beacon: [], landing: [] },
   };

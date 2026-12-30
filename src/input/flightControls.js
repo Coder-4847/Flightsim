@@ -1,4 +1,5 @@
 import { Engine } from '../flight/engine.js';
+import { FEATURES } from '../flight/special.js';
 import { Autopilot } from '../flight/autopilot.js';
 import { TimeControl } from '../game/timeScale.js';
 import { Waypoints } from '../game/waypoints.js';
@@ -33,6 +34,7 @@ export class FlightControls {
     this.watchTimer = 0;
     this.look = { x: 0, y: 0 }; // analog look (right stick in cockpit view)
     this.onToast = null; // (text) => void
+    this.fxQueue = []; // special-system events ('flares', 'chute', 'separate', ...) for the effects and sounds
     input.on('press', (action) => this.#onPress(action));
     this.onFailureAction = null;
   }
@@ -45,7 +47,9 @@ export class FlightControls {
     this.selected = null;
     this.landedLatch = false;
     this.autopilot.on = false;
+    this.autopilot.auto = this.autopilot.plan = this.autopilot.phase = this.autopilot.mach = null;
     this.autopilot.at = false;
+    this.fxQueue.length = 0;
     this.autopilot.appr = false;
     this.time.reset();
     this.waypoints.clear();
@@ -99,10 +103,78 @@ export class FlightControls {
     const ap = this.autopilot;
     if (ap.on) { ap.disengage('Autopilot off'); this.time.watch(m, ap); return; }
     const tel = m.telemetry;
-    if (tel.onGround || tel.aglFt < 200) return this.#toast('Autopilot: get airborne first (above 200 ft)');
+    if (tel.onGround || tel.aglFt < 200) return this.#toast('Autopilot: on the ground use AUTO T/O (Enter), or get above 200 ft');
     if (Math.abs(tel.bank) > 60 || Math.abs(tel.pitch) > 30) return this.#toast('Autopilot: level the aircraft first');
     tel.ias = tel.iasTrue;
     ap.engage(m, tel);
+  }
+
+  /** One key for the automatic flights: take off when standing on a runway, otherwise land at the chosen or nearest airport. */
+  autoFlight() {
+    const m = this.model;
+    if (!m || m.crashed) return;
+    if (m.telemetry.onGround) this.autoTakeoff(); else this.autoLand();
+  }
+
+  autoTakeoff() {
+    const m = this.model;
+    if (!m || m.crashed) return;
+    const tel = m.telemetry;
+    if (!tel.onGround) return this.#toast('Automatic take-off works from the runway');
+    if (tel.groundSpeed > 40) return this.#toast('Automatic take-off: stop on the runway first');
+    if (m.spec.glider && !m.special.has.has('rocket') && !m.special.has.has('booster')) return this.#toast('This aircraft lands only: it is launched or dropped into the air');
+    if (!this.autopilot.takeoffReady(m)) return this.#toast('Automatic take-off: line up on a runway first');
+    this.autopilot.takeoff(m, this);
+  }
+
+  /** Fly to an airport (default: the selected one, else the nearest that is long enough) and land. */
+  autoLand(airport = null) {
+    const m = this.model;
+    if (!m || m.crashed) return;
+    if (m.telemetry.onGround) return this.#toast('Automatic landing: get airborne first');
+    const list = m.nav?.airports ?? [];
+    const long = (a) => Math.max(...a.runways.map((r) => r.length));
+    const pick = airport ?? this.landAt ?? [...list].sort((a, b) => Math.hypot(a.x - m.pos.x, a.z - m.pos.z) + (long(a) < m.spec.minRunway ? 1e6 : 0) - Math.hypot(b.x - m.pos.x, b.z - m.pos.z) - (long(b) < m.spec.minRunway ? 1e6 : 0))[0];
+    if (!pick || !this.autopilot.land(m, pick)) this.#toast('No airport to land at');
+    else if (long(pick) < m.spec.minRunway) this.#toast(`${pick.code}: the runway is short for this aircraft`, 'warn');
+  }
+
+  goAround() {
+    const m = this.model;
+    if (!m || m.crashed || m.telemetry.onGround) return;
+    if (!this.autopilot.goAround(m, this)) this.#toast('No go-around without an engine');
+  }
+
+  levelOff() {
+    const m = this.model;
+    if (!m || m.crashed) return;
+    if (!this.autopilot.level(m)) this.#toast('Level off: get airborne first');
+  }
+
+  /** Work one of the aircraft's special systems (see flight/special.js). Levers take a value 0..1. */
+  feature(id, value) {
+    const m = this.model;
+    if (!m || m.crashed) return;
+    const text = m.special.perform(id, m, value);
+    if (text) this.#toast(text);
+    this.#drainSpecial(m);
+  }
+
+  /** The features on the number keys 2 to 7: the first six switches of this aircraft. */
+  featureKeys(m = this.model) {
+    return m ? m.special.ids.filter((id) => FEATURES[id].kind !== 'lever').slice(0, 6) : [];
+  }
+
+  #drainSpecial(m) {
+    const ev = m.special.events;
+    if (!ev.length) return;
+    for (const e of ev) {
+      if (e === 'centreThrottle') this.setMaster(0.5);
+      else if (this.fxQueue.length < 40) this.fxQueue.push(e);
+      if (e === 'unstart') this.#toast('Inlet unstart: spikes and sideslip', 'warn');
+      if (e === 'burnout') this.#toast(m.special.boost ? 'Booster burnt out: separate' : 'Engine burnt out', 'warn');
+    }
+    ev.length = 0;
   }
 
   toggleAutothrottle() {
@@ -131,6 +203,11 @@ export class FlightControls {
     const m = this.model;
     if (!m || m.crashed) return;
     const c = m.controls;
+    if (action.startsWith('feature_')) {
+      const id = this.featureKeys(m)[Number(action.slice(8)) - 1];
+      if (id) this.feature(id); else this.#toast('No special system on that key');
+      return;
+    }
     switch (action) {
       case 'gear':
         if (!m.spec.gear.retractable) return this.#toast('Fixed landing gear');
@@ -217,6 +294,9 @@ export class FlightControls {
         break;
       case 'autopilot_toggle': this.toggleAutopilot(); break;
       case 'autothrottle_toggle': this.toggleAutothrottle(); break;
+      case 'ap_auto': this.autoFlight(); break;
+      case 'ap_go_around': this.goAround(); break;
+      case 'ap_level': this.levelOff(); break;
       case 'time_faster': this.time.faster(m, this.autopilot); break;
       case 'time_slower': this.time.slower(m, this.autopilot); break;
       case 'time_normal': this.time.normal(m, this.autopilot); break;
@@ -324,7 +404,10 @@ export class FlightControls {
     this.waypoints.update(m);
     if (this.waypoints.active) this.autopilot.nav = this.waypoints.active; // NAV mode follows the route
     // The autopilot flies the stick while it is engaged (the pilot's stick only disconnects it).
-    if (this.autopilot.update(dt, m, this, input)) { pitch = this.autopilot.out.pitch; roll = this.autopilot.out.roll; }
+    this.#drainSpecial(m);
+    const apOn = this.autopilot.update(dt, m, this, input);
+    const apOut = this.autopilot.out;
+    if (apOn) { pitch = apOut.pitch; roll = apOut.roll; if (apOut.yaw != null && Math.abs(yaw) < 0.1) yaw = apOut.yaw; }
     c.pitch = clamp(pitch, -1, 1);
     c.roll = clamp(roll, -1, 1);
     c.yaw = clamp(yaw, -1, 1);
@@ -354,8 +437,8 @@ export class FlightControls {
     }
     const tel = m.telemetry;
     tel.ias = tel.iasTrue; // automation uses the real airspeed even when the display is wrong
-    if (!this.systems.manualFlaps) this.#autoFlaps(m, tel, dt);
-    if (!this.systems.manualGear) this.#autoGear(m, tel);
+    if (!this.systems.manualFlaps && !this.autopilot.configures) this.#autoFlaps(m, tel, dt);
+    if (!this.systems.manualGear && !this.autopilot.configures) this.#autoGear(m, tel);
 
     // Trim.
     const trim = input.axis('trim_down', 'trim_up');
@@ -369,8 +452,9 @@ export class FlightControls {
       if (c.yaw < 0) right = 1 - Math.min(1, (Math.abs(c.yaw) - 0.3) / 0.5);
       else left = 1 - Math.min(1, (Math.abs(c.yaw) - 0.3) / 0.5);
     }
-    c.brakeLeft = left;
-    c.brakeRight = right;
+    const apBrake = apOn ? apOut.brake : 0;
+    c.brakeLeft = Math.max(left, apBrake);
+    c.brakeRight = Math.max(right, apBrake);
 
     // Analog look for the cockpit camera.
     const lookInvert = this.settings.get('padInvertLook') ? -1 : 1;

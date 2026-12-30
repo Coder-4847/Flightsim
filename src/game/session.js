@@ -9,6 +9,7 @@ import { FlightModel } from '../flight/flightModel.js';
 import { FlightControls } from '../input/flightControls.js';
 import { CameraSystem } from '../scene/cameras.js';
 import { CrashFx } from '../scene/crashFx.js';
+import { AircraftFx } from '../scene/aircraftFx.js';
 import { AtcController } from '../atc/controller.js';
 import { AtcVoice } from '../atc/voice.js';
 import { FailureManager } from './failures.js';
@@ -102,6 +103,10 @@ export class FlightSession {
     this.flightScene.scene.add(this.view.root);
     this.crashFx?.dispose();
     this.crashFx = new CrashFx(this.flightScene.scene, (x, z) => this.model.world.groundHeight(x, z));
+    this.fx?.dispose();
+    this.fx = new AircraftFx(this.flightScene.scene, this.view, spec, {
+      ground: (x, z) => this.model.world.groundHeight(x, z), water: (x, z) => !!this.model.world.isWater?.(x, z), quality: this.flightScene.gfx.density,
+    });
     this.cameras.setAircraft(this.view);
     this.cameras.setMode('chase');
     this.cameras.applyLens();
@@ -135,6 +140,7 @@ export class FlightSession {
     const spawn = this.#spawn(map, startMode);
     this.model.reset({ ...spawn.reset, ...(this.options?.fuelKg != null ? { fuel: this.options.fuelKg } : {}) });
     this.controls.attach(this.model);
+    this.fx?.reset();
     this.failures = new FailureManager(this.model, this.options?.seed ?? 20260101 + (this.restarts = (this.restarts ?? 0) + 1));
     this.cameras.initialised = false;
     this.cameras.reset();
@@ -202,10 +208,14 @@ export class FlightSession {
     this.view.update(this.model, alpha, frameDt, this.clock);
     if (this.crashFx?.active && !this.paused) this.crashFx.update(frameDt);
     this.view.setNight(this.flightScene.env.night);
+    // Special-system events go to the effects and to whoever listens (the sounds).
+    this.fxEvents = this.controls.fxQueue.splice(0);
+    for (const e of this.fxEvents) this.onSpecial?.(e);
     this.cameras.update(frameDt, this.view.root.position, this.view.root.quaternion, this.controls.look);
     this.model.world.wind(this.view.root.position, this.model.time, this.windAtCamera);
     const ts = this.paused ? 1 : this.controls.time.scale;
     if (!this.paused) for (let i = 0; i < ts; i++) this.atc?.update(Math.min(frameDt, 0.25));
+    this.fx?.update(Math.min(dt, 0.1) * ts, this.model, this.flightScene.env, this.windAtCamera, this.fxEvents);
     this.flightScene.update(dt * ts, this.flightScene.camera.position, this.windAtCamera, this.model.vel);
     this.#lens();
     this.flightScene.render();
@@ -242,6 +252,8 @@ export class FlightSession {
     this.voice?.cancel();
     this.crashFx?.dispose();
     this.crashFx = null;
+    this.fx?.dispose();
+    this.fx = null;
     if (!this.view) return;
     this.flightScene.scene.remove(this.view.root);
     disposeObject(this.view.root);

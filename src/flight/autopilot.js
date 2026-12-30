@@ -146,6 +146,9 @@ export class Autopilot {
     return true;
   }
 
+  /** True when the aircraft stands on a runway and points along it. */
+  takeoffReady(model) { return !!this.#runwayUnder(model); }
+
   #runwayUnder(model) {
     const tel = model.telemetry;
     for (const ap of model.nav?.airports ?? []) {

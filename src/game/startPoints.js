@@ -41,6 +41,13 @@ export function startPoint(map, airport, endId, mode, aircraftId) {
   const d = dirOf(end.heading);
   const t = end.threshold;
   if (mode === 'final') {
+    // Gliders and rocket planes start high on a steep path; the numbers come with the aircraft.
+    const fs = spec.finalStart;
+    if (fs) {
+      const x = t.x - d.x * fs.distance; const z = t.z - d.z * fs.distance;
+      const alt = Math.max(airport.elevation + fs.distance * Math.tan(fs.angle * DEG) + 14, map.hf.height(x, z) + 200);
+      return { x, y: alt, z, heading: end.heading, reset: { mode: 'final', heading: end.heading, x, z, altitude: alt, speed: fs.speed * KT, pathAngle: -fs.angle, fuel: fs.fuel } };
+    }
     const dist = 4500 + (spec.speeds.vapp > 120 ? 2500 : 0);
     const x = t.x - d.x * dist;
     const z = t.z - d.z * dist;
@@ -49,6 +56,13 @@ export function startPoint(map, airport, endId, mode, aircraftId) {
     return { x, y: alt, z, heading: end.heading, reset: { mode: 'final', heading: end.heading, x, z, altitude: alt, speed: spec.speeds.vapp * KT, pathAngle: -3 } };
   }
   if (mode === 'air') {
+    const as = spec.airStart;
+    if (as) {
+      // Start south of the field (behind it) so a fast aircraft has the map ahead of it.
+      const back = Math.min(20000, as.altitude * 0.6);
+      const x = airport.x - d.x * back; const z = airport.z - d.z * back;
+      return { x, y: as.altitude, z, heading: end.heading, reset: { mode: 'air', heading: end.heading, x, z, altitude: as.altitude, speed: as.speed * KT, fuel: as.fuel } };
+    }
     const ceiling = terrainCeiling(map, airport.x, airport.z, 10000);
     const alt = Math.min(Math.max(airport.elevation + 1500, ceiling + 400), 6500);
     return { x: airport.x, y: alt, z: airport.z, heading: end.heading, reset: { mode: 'air', heading: end.heading, x: airport.x, z: airport.z, altitude: alt, speed: spec.speeds.cruise * KT } };

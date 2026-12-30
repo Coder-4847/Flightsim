@@ -182,7 +182,7 @@ function ringPoint(p, a) {
   const up = s >= 0;
   const A = Math.max(1e-4, p.w * (up ? 1 : p.wb));
   const B = Math.max(1e-4, up ? p.top : p.bottom);
-  const n = Math.max(2, up ? p.nt : p.nb);
+  const n = Math.max(1.15, up ? p.nt : p.nb); // below 2 the section gets sharp side edges (chines)
   const r = (Math.abs(c / A) ** n + Math.abs(s / B) ** n) ** (-1 / n);
   return [p.zc + r * c, p.yc + r * s];
 }

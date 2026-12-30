@@ -88,7 +88,7 @@ export function airspeedDial(ctx, cx, cy, r, t, spec) {
   arc(ctx, cx, cy, r * 0.8, 5, ang(vno), ang(vne), COLORS.yellow);
   const [rx0, ry0] = polar(cx, cy, r * 0.72, ang(vne)); const [rx1, ry1] = polar(cx, cy, r * 0.95, ang(vne));
   ctx.strokeStyle = COLORS.red; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(rx0, ry0); ctx.lineTo(rx1, ry1); ctx.stroke();
-  scale(ctx, cx, cy, r, { min: 0, max, a0, a1, major: max > 300 ? 50 : 20, minor: max > 300 ? 10 : 5, labelEvery: 1, font: `bold ${Math.round(r * 0.14)}px Arial`, len: 0.1 });
+  scale(ctx, cx, cy, r, { min: 0, max, a0, a1, major: max > 760 ? 200 : max > 460 ? 100 : max > 300 ? 50 : 20, minor: max > 760 ? 50 : max > 460 ? 20 : max > 300 ? 10 : 5, labelEvery: 1, font: `bold ${Math.round(r * 0.14)}px Arial`, len: 0.1 });
   title(ctx, 'AIRSPEED', cx, cy - r * 0.38); title(ctx, 'KNOTS', cx, cy + r * 0.4);
   needle(ctx, cx, cy, r * 0.82, ang(Math.min(t.ias, max)), { width: 3 });
 }
@@ -214,6 +214,7 @@ export function annunciator(ctx, x, y, w, h, text, on, color = COLORS.amber) {
 // ---- glass cockpit displays --------------------------------------------------------------------
 /** Primary flight display: attitude, airspeed and altitude tapes, heading, vertical speed, flaps. */
 export function pfd(ctx, w, h, t, spec) {
+  const fz = (k) => Math.round(h * k * Math.min(1, w / h)); // text shrinks on narrow screens
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
   const cx = w / 2; const cy = h * 0.46;
   ctx.save();
@@ -222,7 +223,7 @@ export function pfd(ctx, w, h, t, spec) {
   const k = h / 38; const off = t.pitch * k;
   ctx.fillStyle = '#2d73c4'; ctx.fillRect(-w, -h * 2 + off, w * 2, h * 2);
   ctx.fillStyle = '#7b5a35'; ctx.fillRect(-w, off, w * 2, h * 2);
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.fillStyle = '#fff'; ctx.font = `${Math.round(h * 0.04)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.fillStyle = '#fff'; ctx.font = `${fz(0.04)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.beginPath(); ctx.moveTo(-w, off); ctx.lineTo(w, off); ctx.stroke();
   for (let p = -30; p <= 30; p += 5) {
     if (!p) continue;
@@ -250,7 +251,7 @@ export function pfd(ctx, w, h, t, spec) {
     ctx.fillStyle = 'rgba(8,10,14,0.88)'; ctx.fillRect(x, h * 0.08, w * 0.14, h * 0.76);
     ctx.save(); ctx.beginPath(); ctx.rect(x, h * 0.08, w * 0.14, h * 0.76); ctx.clip();
     const mid = h * 0.46; const ppu = h * 0.76 / (step * 8);
-    ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(h * 0.04)}px Arial`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.font = `bold ${fz(0.04)}px Arial`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineWidth = 2;
     const base = Math.round(value / (step / 2)) * (step / 2);
     for (let v = base - step * 5; v <= base + step * 5; v += step / 2) {
       const y = mid - (v - value) * ppu;
@@ -262,7 +263,7 @@ export function pfd(ctx, w, h, t, spec) {
     ctx.restore();
     ctx.fillStyle = '#000'; ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2;
     ctx.fillRect(x - 2, h * 0.41, w * 0.15, h * 0.1); ctx.strokeRect(x - 2, h * 0.41, w * 0.15, h * 0.1);
-    ctx.fillStyle = COLORS.white; ctx.font = `bold ${Math.round(h * 0.06)}px Arial`; ctx.textAlign = 'center';
+    ctx.fillStyle = COLORS.white; ctx.font = `bold ${fz(0.06)}px Arial`; ctx.textAlign = 'center';
     ctx.fillText(Math.round(value), x + w * 0.07, h * 0.46);
   };
   tape(w * 0.02, Math.max(0, t.ias), 10, 5, (v) => Math.round(v), 'right');
@@ -275,7 +276,7 @@ export function pfd(ctx, w, h, t, spec) {
   // Heading strip.
   ctx.fillStyle = 'rgba(8,10,14,0.9)'; ctx.fillRect(w * 0.22, h * 0.9, w * 0.56, h * 0.1);
   ctx.save(); ctx.beginPath(); ctx.rect(w * 0.22, h * 0.9, w * 0.56, h * 0.1); ctx.clip();
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.font = `bold ${Math.round(h * 0.035)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.font = `bold ${fz(0.035)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const ppd = (w * 0.56) / 60;
   for (let d = Math.floor(t.heading / 5) * 5 - 40; d <= t.heading + 40; d += 5) {
     const x = cx + (d - t.heading) * ppd; const hd = ((d % 360) + 360) % 360;
@@ -292,11 +293,11 @@ export function pfd(ctx, w, h, t, spec) {
   ctx.restore();
   ctx.fillStyle = COLORS.yellow; ctx.beginPath(); ctx.moveTo(cx, h * 0.9); ctx.lineTo(cx - 6, h * 0.885); ctx.lineTo(cx + 6, h * 0.885); ctx.fill();
   // Vertical speed and mode text.
-  ctx.fillStyle = COLORS.green; ctx.font = `bold ${Math.round(h * 0.045)}px Arial`; ctx.textAlign = 'left';
+  ctx.fillStyle = COLORS.green; ctx.font = `bold ${fz(0.045)}px Arial`; ctx.textAlign = 'left';
   ctx.fillText(`VS ${Math.round(t.vsFpm / 50) * 50}`, w * 0.845, h * 0.9);
-  ctx.textAlign = 'center'; ctx.fillStyle = COLORS.white; ctx.font = `${Math.round(h * 0.035)}px Arial`;
+  ctx.textAlign = 'center'; ctx.fillStyle = COLORS.white; ctx.font = `${fz(0.035)}px Arial`;
   ctx.fillText(`G ${t.nz.toFixed(1)}   AoA ${t.alpha.toFixed(0)}°   M ${t.mach.toFixed(2)}`, cx, h * 0.04);
-  if (t.stallWarning || t.stalled) { ctx.fillStyle = COLORS.red; ctx.font = `bold ${Math.round(h * 0.08)}px Arial`; ctx.fillText('STALL', cx, h * 0.72); }
+  if (t.stallWarning || t.stalled) { ctx.fillStyle = COLORS.red; ctx.font = `bold ${fz(0.08)}px Arial`; ctx.fillText('STALL', cx, h * 0.72); }
 }
 
 /** Multi-function display: a north-up map with the runway, a range ring and the aircraft symbol. */

@@ -444,7 +444,7 @@ export class AtlasPaint {
     // Shelf-pack panels, shrinking the scale until everything fits.
     let k = 400;
     let placed = null;
-    for (; k > 20; k *= 0.93) {
+    for (; k > 3; k *= 0.93) {
       let x = pad; let y = pad; let rowH = 0; let ok = true;
       const out = {};
       for (const [name, p] of Object.entries(panels)) {
@@ -528,6 +528,7 @@ export function createProMaterials(spec, { quality = 1, tile = 'rivet' } = {}) {
     radome: phys({ color: 0xc9ccc4, roughness: 0.4, metalness: 0, clearcoat: 0.3 }),
     glass: phys({ color: 0x2c4a60, roughness: 0.04, metalness: 0.15, transparent: true, opacity: 0.42, envMapIntensity: 1.6, clearcoat: 1, clearcoatRoughness: 0.02, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     tint: phys({ color: 0x0b1118, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.78, envMapIntensity: 1.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    gold: phys({ color: 0x6a5426, roughness: 0.04, metalness: 0.55, transparent: true, opacity: 0.6, envMapIntensity: 1.7, clearcoat: 1, clearcoatRoughness: 0.02 }), // stealth-fighter canopy coating
     window: phys({ color: 0x141c26, roughness: 0.08, metalness: 0.4, emissive: 0xffd9a0, emissiveIntensity: 0, envMapIntensity: 1.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     intake: phys({ color: 0x0a0c0f, roughness: 0.85, metalness: 0.4, side: THREE.DoubleSide, envMapIntensity: 0.2 }),
     prop: phys({ color: 0x1d2024, roughness: 0.5, metalness: 0.35, side: THREE.DoubleSide, envMapIntensity: 0.7 }),

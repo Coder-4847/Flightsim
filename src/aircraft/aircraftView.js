@@ -10,6 +10,7 @@ import {
 import { buildCaravan, buildTurboprop72 } from './models/highwing.js';
 import { buildHeavyFighter, buildHornet } from './models/twinfighter.js';
 import { buildTrainer } from './models/trainer.js';
+import { EXOTIC_BUILDERS } from './models/exotic.js';
 import { setCockpitNight } from './cockpit/index.js';
 import { clamp, DEG, smoothstep } from '../flight/units.js';
 
@@ -31,6 +32,7 @@ const BUILDERS = {
   hornet: buildHornet,
   heavyfighter: buildHeavyFighter,
   trainer: buildTrainer,
+  ...EXOTIC_BUILDERS,
 };
 
 export function hasModel(id) {
@@ -98,13 +100,16 @@ export class AircraftView {
     const elevator = clamp(surf.elevator, -ctl.elevatorDown * DEG, ctl.elevatorUp * DEG);
     const lightsOn = model.controls.lights;
     for (const rig of this.rigs) {
-      for (const e of rig.elevators) e.pivot.quaternion.setFromAxisAngle(e.axis, -elevator);
+      for (const e of rig.elevators) e.pivot.quaternion.setFromAxisAngle(e.axis, -elevator - (e.roll ? surf.aileron * e.side * e.roll : 0));
+      for (const e of rig.elevons) e.pivot.quaternion.setFromAxisAngle(e.axis, clamp(-elevator * 0.7 - surf.aileron * e.side * 0.7, -0.42, 0.42));
+      for (const e of rig.splits) e.pivot.quaternion.setFromAxisAngle(e.axis, Math.max(surf.speedbrake * 0.8, Math.max(0, surf.rudder * e.side) * 1.4));
       for (const a of rig.ailerons) a.pivot.quaternion.setFromAxisAngle(a.axis, -surf.aileron * a.side);
       for (const r of rig.rudders) r.pivot.quaternion.setFromAxisAngle(r.axis, -surf.rudder);
       for (const f of rig.flaps) f.pivot.quaternion.setFromAxisAngle(f.axis, surf.flap * DEG);
       for (const s of rig.speedbrakes) s.pivot.quaternion.setFromAxisAngle(s.axis, s.angle * surf.speedbrake);
+      for (const morph of rig.morphs) morph(model.special, { model, dt, time });
       this.#animateGear(rig, model);
-      this.#animatePropulsion(rig, model, dt);
+      this.#animatePropulsion(rig, model, dt, time);
       this.#animateLights(rig, lightsOn, time, model);
     }
     if (this.cockpitActive && this.cockpitGroup) this.cockpitGroup.update(model, t, dt);
@@ -154,10 +159,10 @@ export class AircraftView {
     }
     // Doors swing open while the gear is in transit and close once it is up or down.
     const transit = ext > 0.03 && ext < 0.97 ? Math.sin(ext * Math.PI) : 0;
-    for (const door of gear.doors) door.pivot.quaternion.setFromAxisAngle(door.axis, transit * door.open);
+    for (const door of gear.doors) door.pivot.quaternion.setFromAxisAngle(door.axis, (door.stay ? Math.min(1, ext * 4) : transit) * door.open);
   }
 
-  #animatePropulsion(rig, model, dt) {
+  #animatePropulsion(rig, model, dt, time) {
     const engines = model.engines;
     rig.props.forEach((prop, i) => {
       const e = engines[Math.min(i, engines.length - 1)];
@@ -179,8 +184,8 @@ export class AircraftView {
     rig.burners.forEach((b, i) => {
       const e = engines[Math.min(i, engines.length - 1)];
       b.group.visible = e.afterburner > 0.02;
-      b.group.scale.set(0.4 + e.afterburner * 1.6, 1, 1);
-      b.mat.opacity = 0.45 + 0.35 * Math.random();
+      b.group.scale.set(0.3 + e.afterburner * 0.95, 1, 1);
+      b.tick(time, e.afterburner);
     });
   }
 

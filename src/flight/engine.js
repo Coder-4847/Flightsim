@@ -158,7 +158,7 @@ export class Engine {
       n1: n * 100,
       rpm: s.type === 'piston' ? 700 + 1800 * smoothstep(0.1, 1, n) : n * (s.rpmMax ?? 100),
       fuelFlow: this.fuelFlow,
-      afterburner: this.afterburner,
+      afterburner: this.afterburner, thrust: this.thrust, running: this.running,
     };
   }
 }

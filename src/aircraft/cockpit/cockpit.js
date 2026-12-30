@@ -3,6 +3,7 @@ import {
   COLORS, airspeedDial, altimeterDial, annunciator, attitudeDial, engineDisplay, fuelDisplay, headingDial, hud as drawHud,
   led, mfdMap, pfd, simpleGauge, turnCoordinator, vsiDial,
 } from './instruments.js';
+import { deckOf, drawDeck } from './decks.js';
 
 // Cockpit interiors. Built lazily the first time the cockpit camera is used. Every cockpit is a
 // group in the aircraft body frame (+X forward, +Y up, +Z right) with live canvas instruments,
@@ -338,6 +339,14 @@ function buildJetCockpit(spec) {
   };
 }
 
+/** One wide panel with the aircraft's own instrument deck. */
+function deckPanel(spec, x, y, w, tilt, z = 0) {
+  const deck = deckOf(spec);
+  return screen({ glass: false, w, h: w * 0.33, px: 1536, py: 506, x, y, z, tilt }, (ctx, pw, ph, t, model) => {
+    drawDeck(ctx, pw, ph, t, model, deck);
+  });
+}
+
 // ---- fighter cockpit ----------------------------------------------------------------------------------
 function buildFighterCockpit(spec) {
   const group = new THREE.Group();
@@ -358,8 +367,9 @@ function buildFighterCockpit(spec) {
   group.add(bow2);
   group.add(bx(0.5, 0.7, 0.5, interior.seat, f - 0.55, eye.y - 0.28, 0).rotateZ(-0.15)); // seat back
   group.add(bx(0.2, 0.2, 0.34, interior.seat, f - 0.62, eye.y + 0.12, 0)); // headrest
-  group.add(bx(0.7, 0.25, 0.7, interior.panel, f + 0.9, eye.y - 0.5, 0)); // front console
-  group.add(bx(0.55, 0.06, 0.82, interior.black, f + 0.95, eye.y - 0.25, 0)); // glare shield
+  const ownDeck = spec.cockpit.panel !== 'fighter';
+  if (!ownDeck) group.add(bx(0.7, 0.25, 0.7, interior.panel, f + 0.9, eye.y - 0.5, 0)); // front console
+  group.add(bx(0.55, ownDeck ? 0.04 : 0.06, ownDeck ? 1.04 : 0.82, interior.black, f + 0.95, eye.y - (ownDeck ? 0.155 : 0.25), 0)); // glare shield
   group.add(cabinLight(f - 0.2, eye.y + 0.35, 0));
   // HUD combiner glass and its projected canvas.
   const combiner = mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshBasicMaterial({ color: 0x66ffcc, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false }), f + 0.62, eye.y + 0.03, 0);
@@ -373,9 +383,12 @@ function buildFighterCockpit(spec) {
   const mfds = [-0.14, 0.14].map((z) => screen({ glass: true, w: 0.21, h: 0.21, px: 512, py: 512, x: f + 0.74, y: eye.y - 0.34, z, tilt: 0.7 }, (ctx, w, h, t, model) => {
     if (z < 0) { pfd(ctx, w, h, t, spec); } else { mfdMap(ctx, w, h, t, model); }
   }));
+  // The special types carry their own instrument deck across the whole panel.
+  const own = ownDeck ? deckPanel(spec, f + 0.6, eye.y - 0.33, 0.98, 0.32) : null;
+  if (own) { mfds.length = 0; mfds.push(own); }
   mfds.forEach((m) => group.add(m.group));
   const engine = screen({ glass: true, w: 0.14, h: 0.18, px: 300, py: 400, x: f + 0.72, y: eye.y - 0.38, z: -0.34, tilt: 0.7 }, (ctx, w, h, t) => engineDisplay(ctx, w, h, t, spec));
-  group.add(engine.group);
+  if (!own) group.add(engine.group);
 
   const stick = makeStick(f + 0.15, eye.y - 0.5, 0.0);
   group.add(stick.group);
@@ -408,7 +421,7 @@ function buildFighterCockpit(spec) {
       stick.stick.rotation.x = c.roll * 0.25;
       levers.forEach((l, i) => { l.position.x = -0.15 + c.throttle[Math.min(i, c.throttle.length - 1)] * 0.3; });
       timer += dt;
-      if (timer >= REDRAW_INTERVAL) { timer = 0; hudScreen.draw(t, model); mfds.forEach((m) => m.draw(t, model)); engine.draw(t, model); }
+      if (timer >= REDRAW_INTERVAL) { timer = 0; hudScreen.draw(t, model); mfds.forEach((m) => m.draw(t, model)); if (!own) engine.draw(t, model); }
     },
   };
 }
@@ -452,6 +465,7 @@ function buildAirlinerCockpit(spec) {
     { s: mk(0.3, 0.3, 512, 512, sz - 0.22, 0.35, { fn: mapFn }), rate: 2 },
     { s: mk(0.3, 0.3, 512, 512, sz + 0.12, 0.35, { fn: pfdFn }), rate: 2 },
   ];
+  if (spec.cockpit.panel !== 'airliner') { screens.length = 0; screens.push({ s: deckPanel(spec, sx, sy - 0.04, 1.45, 0.35, -sz * 0.45), rate: 1 }); }
   screens.forEach(({ s }) => group.add(s.group));
   // Mode control panel strip above the screens.
   const fcu = screen({ glass: true, w: 0.9, h: 0.1, px: 900, py: 100, x: f + 0.92, y: eye.y - 0.1, z: 0, tilt: 0.35 }, (ctx, w, h, t) => {
@@ -597,7 +611,8 @@ export function createCockpit(spec) {
     case 'fighter': return buildFighterCockpit(spec);
     case 'airliner': return buildAirlinerCockpit(spec);
     case 'trainer': return buildTrainerCockpit(spec);
-    default: return buildPropCockpit(spec, 'steam');
+    case 'concorde': case 'shuttle': case 'spirit': case 'osprey': return buildAirlinerCockpit(spec);
+    default: return buildFighterCockpit(spec);
   }
 }
 

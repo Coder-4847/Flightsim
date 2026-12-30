@@ -1,19 +1,18 @@
-import {
-  COLORS, airspeedDial, altimeterDial, attitudeDial, engineDisplay, headingDial, mfdMap, pfd, simpleGauge, vsiDial,
-} from '../../aircraft/cockpit/instruments.js';
+import { COLORS } from '../../aircraft/cockpit/instruments.js';
+import { deckOf, paintDisplay } from '../../aircraft/cockpit/decks.js';
+import { FEATURES } from '../../flight/special.js';
 import { h } from '../dom.js';
 import { tip } from './panels.js';
 
 // The dashboard: a realistic instrument panel along the bottom of the screen in the outside
-// camera views (it gives way to the real cockpit when the cockpit camera is selected). Steam-gauge
-// aircraft get a round-dial cluster, glass aircraft get PFD, map and engine screens. On the right is
-// the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
+// camera views (it gives way to the real cockpit when the cockpit camera is selected). Every aircraft
+// has its own deck of instruments and colours (aircraft/cockpit/decks.js). The strip above it holds the
+// autopilot and the aircraft's own systems (flight/special.js). On the right is the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
 // propeller, flap lever, gear lever and trim wheel; on the left the switches. Everything is
 // operable with the mouse and mirrors the real controls, so keys, controller and mouse all
 // move the same levers.
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-const GLASS = new Set(['glass', 'airliner', 'fighter', 'trainer']);
 
 /** A vertical lever in a slot: drag the knob, scroll over it, or use the arrow keys when focused. */
 function lever({ label, tone = 'throttle', height = 100, ticks = [], caps = null, scaleLabels = false, zone = null, onInput, tooltip: text, detents = null }) {
@@ -74,23 +73,27 @@ function toggle({ label, onClick, tooltip: text, tone = 'amber', guard = false }
 }
 
 function dial(size = 124) {
-  const canvas = h('canvas.d-dial', { width: size * 2, height: size * 2 });
+  const canvas = h('canvas.d-dial', { width: size * 2, height: size * 2, style: `width:${size}px;height:${size}px` });
   return { canvas, ctx: canvas.getContext('2d'), size: size * 2 };
 }
 
-function screen(label, w = 210, hh = 190) {
-  const canvas = h('canvas.d-screen', { width: w * 2, height: hh * 2 });
-  return { el: h('div.d-screen-wrap', canvas, h('span.d-screen-label', label)), canvas, ctx: canvas.getContext('2d'), w: w * 2, h: hh * 2 };
+function screen(w, hh) {
+  const canvas = h('canvas.d-screen', { width: w * 2, height: hh * 2, style: `width:${w}px;height:${hh}px` });
+  return { el: canvas, canvas, ctx: canvas.getContext('2d'), w: w * 2, h: hh * 2 };
 }
 
 export function createDashboard(hud) {
   const annunciators = h('div.d-annun');
+  const plate = h('span.d-plate');
+  const apStrip = h('div.d-ap', { role: 'group', 'aria-label': 'Autopilot' });
+  const features = h('div.d-feat', { role: 'group', 'aria-label': 'Aircraft systems' });
   const switches = h('div.d-switches');
   const instruments = h('div.d-instruments');
   const quadrant = h('div.d-quadrant');
   const tab = h('button.d-tab', { type: 'button', 'aria-label': 'Collapse the dashboard', onclick: () => setCollapsed(!collapsed) }, '▾');
   const el = h('section.dash', { 'aria-label': 'Instrument panel', hidden: true },
-    h('i.d-screw.tl'), h('i.d-screw.tr'), tab, annunciators,
+    h('i.d-screw.tl'), h('i.d-screw.tr'), tab, annunciators, plate,
+    h('div.d-top', apStrip, features),
     h('div.d-body', h('div.d-bay.left', switches), h('div.d-bay.mid', instruments), h('div.d-bay.right', quadrant)));
   tip(tab, 'Collapse or open the dashboard (F10)');
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -128,6 +131,102 @@ export function createDashboard(hud) {
     ['PARK BRK', 'amber', (t) => t.parkingBrake],
   ];
 
+  // ---- autopilot strip (the mode panel under a real glareshield) ----
+  const ap = () => hud.controls.autopilot;
+  const pad3 = (n) => String(((Math.round(n) % 360) + 360) % 360).padStart(3, '0');
+  const apBtn = (label, text, run) => {
+    const b = h('button.d-key', { type: 'button' }, label);
+    b.addEventListener('pointerdown', (e) => e.preventDefault());
+    b.addEventListener('click', run);
+    tip(b, text);
+    return b;
+  };
+  const needAp = (fn) => () => { if (ap().on) fn(ap()); else hud.toast('Switch the autopilot on first (AP)'); };
+  const AP = {
+    ap: apBtn('AP', 'Autopilot on / off (\\): holds heading and altitude', () => hud.controls.perform('autopilot_toggle')),
+    at: apBtn('A/T', 'Autothrottle holds the speed (/)', () => hud.controls.perform('autothrottle_toggle')),
+    nav: apBtn('NAV', 'Follow the route from the chart (M), or fly to the selected airport', needAp((a) => { if (!a.nav) return hud.toast('Set a waypoint on the chart (M) first'); a.lat = a.lat === 'NAV' ? 'HDG' : 'NAV'; })),
+    appr: apBtn('APPR', 'Capture the runway ahead and fly its glide path', needAp((a) => a.toggleApproach())),
+    to: apBtn('AUTO T/O', 'Automatic take-off from the runway (Enter)', () => hud.controls.autoTakeoff()),
+    land: apBtn('AUTO LAND', 'Fly to the chosen or nearest airport and land to a full stop (Enter)', () => hud.controls.autoLand()),
+    ga: apBtn('GO ARND', 'Go around: full power and climb away (Backspace)', () => hud.controls.goAround()),
+    lvl: apBtn('LEVEL', 'Roll upright and level off from any attitude (End)', () => hud.controls.levelOff()),
+  };
+  const knob = (label, unit, text, turn) => {
+    const val = h('b', '---');
+    const step = (n) => { turn(ap(), n); refreshAp(true); };
+    const mk = (sign) => { const b = h('button', { type: 'button', 'aria-label': `${label} ${sign > 0 ? 'up' : 'down'}` }, sign > 0 ? '▴' : '▾'); b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('click', (e) => step(sign * (e.shiftKey ? 10 : 1))); return b; };
+    const box = h('div.d-window', h('span', label), val, h('div.d-window-keys', mk(1), mk(-1)));
+    box.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); step(-Math.sign(e.deltaY) * (e.shiftKey ? 10 : 1)); }, { passive: false });
+    tip(box, `${text}. Click the arrows or scroll; hold Shift for big steps`);
+    return { box, val };
+  };
+  const WIN = {
+    spd: knob('SPD', 'kt', 'Speed for the autothrottle and climbs', (a, n) => { if (a.mach) a.mach = clamp(+(a.mach + n * 0.02).toFixed(2), 0.3, hud.model.spec.limits.mmo ?? 0.9); else a.ias = clamp(a.ias + n * 5, 40, hud.model.spec.limits.vne); }),
+    hdg: knob('HDG', '°', 'Heading to fly', (a, n) => { a.hdg = (((a.hdg + n * (Math.abs(n) > 1 ? 1 : 5)) % 360) + 360) % 360; if (a.lat === 'NAV') a.lat = 'HDG'; }),
+    alt: knob('ALT', 'ft', 'Altitude to climb or descend to', (a, n) => { a.alt = clamp(a.alt + n * 500, 0, hud.model.spec.ceiling ?? 45000); if (a.on && a.vert !== 'VS' && a.vert !== 'TO' && a.vert !== 'GS') a.vert = 'ALT'; }),
+  };
+  const apMode = h('div.d-mode', 'AP OFF');
+  apStrip.append(AP.ap, AP.at, WIN.spd.box, WIN.hdg.box, WIN.alt.box, AP.nav, AP.appr, AP.to, AP.land, AP.ga, AP.lvl, apMode);
+  let apTick = 0;
+  function refreshAp(force = false) {
+    if (!force && ++apTick % 6) return;
+    const a = ap(); const m = hud.model;
+    if (!m) return;
+    WIN.spd.val.textContent = a.mach ? `M${a.mach.toFixed(2)}` : a.at || a.on ? Math.round(a.ias) : '---';
+    WIN.hdg.val.textContent = a.on ? pad3(a.hdg) : '---';
+    WIN.alt.val.textContent = Math.round(a.alt);
+    const lit = (b, on) => b.classList.toggle('on', !!on);
+    lit(AP.ap, a.on); lit(AP.at, a.at); lit(AP.nav, a.on && a.lat === 'NAV'); lit(AP.appr, a.on && (a.appr || a.lat === 'LOC'));
+    lit(AP.to, a.on && a.auto === 'TAKEOFF'); lit(AP.land, a.on && a.auto === 'LAND'); lit(AP.ga, a.on && a.auto === 'GO-AROUND'); lit(AP.lvl, a.on && a.auto === 'LEVEL');
+    const ground = m.telemetry.onGround;
+    AP.to.hidden = !ground; AP.land.hidden = ground;
+    AP.ga.disabled = ground || !!m.spec.glider; AP.lvl.disabled = ground;
+    apMode.textContent = a.on ? a.status : a.at ? 'A/T' : 'AP OFF';
+    apMode.classList.toggle('live', a.on);
+  }
+
+  // ---- the aircraft's own systems ----
+  function buildFeatures(m, c) {
+    const sp = m.special;
+    const keys = c.featureKeys(m);
+    features.replaceChildren(...sp.ids.map((id) => {
+      const f = FEATURES[id];
+      const n = keys.indexOf(id);
+      const text = `${f.tip}${n >= 0 ? ` (key ${n + 2})` : ''}`;
+      const cap = n >= 0 ? h('i.d-keycap', String(n + 2)) : null;
+      if (f.kind === 'lever') {
+        const input = h('input', { type: 'range', min: 0, max: 100, value: 0, 'aria-label': f.label, tabIndex: -1 });
+        const out = h('b', f.show(0));
+        input.addEventListener('input', () => { c.feature(id, Number(input.value) / 100); });
+        input.addEventListener('pointerup', () => input.blur());
+        const box = h('div.d-f.lever', h('span', f.label), input, out);
+        tip(box, text);
+        ui.feats.push({ update: () => { out.textContent = f.show(sp.pos[id]); if (document.activeElement !== input) input.value = String(Math.round(sp.val[id] * 100)); } });
+        return box;
+      }
+      if (f.kind === 'select') {
+        const opts = f.options.map(([name], i) => { const b = h('button', { type: 'button' }, name); b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('click', () => c.feature(id, i)); return b; });
+        const box = h('div.d-f.select', h('span', f.label), h('div', opts), cap);
+        tip(box, text);
+        ui.feats.push({ update: () => opts.forEach((b, i) => b.classList.toggle('on', sp.sel[id] === i)) });
+        return box;
+      }
+      const b = h(`button.d-f${f.guard ? '.guard' : ''}`, { type: 'button', dataset: { tone: f.tone } }, h('i.d-f-lamp'), h('span', f.label), cap);
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => c.feature(id));
+      tip(b, text);
+      ui.feats.push({ update: () => {
+        const on = id === 'ventral' ? !sp.finOn : id === 'separate' ? sp.boost && !sp.boost.attached : f.kind === 'push' ? false : sp.on[id];
+        b.classList.toggle('on', !!on);
+        b.classList.toggle('moving', !!on !== (sp.pos[id] > 0.98) && sp.pos[id] > 0.02 && sp.pos[id] < 0.98);
+        b.classList.toggle('call', (id === 'restart' && sp.unstart.some(Boolean)) || (id === 'separate' && !!sp.boost?.attached && sp.boost.left <= 0));
+      } });
+      return b;
+    }));
+    features.hidden = !sp.ids.length;
+  }
+
   function build() {
     const m = hud.model;
     if (!m) return;
@@ -139,7 +238,7 @@ export function createDashboard(hud) {
     const c = hud.controls;
     const engineType = spec.engines.spec.type;
     const nEng = m.engines.length;
-    ui = { levers: [], dials: [], screens: [], switches: {}, ann: [] };
+    ui = { levers: [], items: [], switches: {}, ann: [], feats: [] };
 
     // ---- annunciators ----
     annunciators.replaceChildren(...ANN.map(([text, tone, test]) => {
@@ -148,39 +247,21 @@ export function createDashboard(hud) {
       return lamp;
     }));
 
-    // ---- instruments ----
-    instruments.replaceChildren();
-    const panel = spec.cockpit.panel;
-    if (GLASS.has(panel)) {
-      const p = screen('PRIMARY FLIGHT DISPLAY');
-      const n = screen('NAVIGATION');
-      const e = screen('ENGINE');
-      ui.screens = [{ ...p, draw: (t) => pfd(p.ctx, p.w, p.h, t, spec) }, { ...n, draw: (t) => {
-        m.nav.range = null;
-        mfdMap(n.ctx, n.w, n.h, t, m);
-      } }, { ...e, draw: (t) => engineDisplay(e.ctx, e.w, e.h, t, spec) }];
-      instruments.append(p.el, n.el, e.el);
-    } else {
-      const d = Array.from({ length: 6 }, () => dial());
-      const draw = [
-        (t) => airspeedDial(d[0].ctx, 124, 124, 112, t, spec),
-        (t) => attitudeDial(d[1].ctx, 124, 124, 112, t),
-        (t) => altimeterDial(d[2].ctx, 124, 124, 112, t),
-        (t) => vsiDial(d[3].ctx, 124, 124, 112, t),
-        (t) => headingDial(d[4].ctx, 124, 124, 112, t),
-        (t) => {
-          const e = t.engines[0];
-          const turbine = engineType !== 'piston';
-          simpleGauge(d[5].ctx, 124, 124, 112, turbine
-            ? { label: 'N1', unit: '%', value: e.n1, min: 0, max: 110, major: 20, bands: [{ from: 60, to: 100, color: COLORS.green }, { from: 100, to: 110, color: COLORS.red }] }
-            : { label: 'RPM', unit: 'x100', value: e.rpm / 100, min: 0, max: 30, major: 5, bands: [{ from: 0, to: 22, color: COLORS.green }, { from: 22, to: 27, color: COLORS.yellow }, { from: 27, to: 30, color: COLORS.red }] });
-        },
-      ];
-      ui.dials = d.map((x, i) => ({ ...x, draw: draw[i] }));
-      const rows = h('div.d-dials');
-      d.forEach((x, i) => rows.append(h('div.d-dial-wrap', x.canvas, h('span.d-dial-label', ['AIRSPEED', 'ATTITUDE', 'ALTIMETER', 'VERT SPEED', 'HEADING', engineType === 'piston' ? 'ENGINE RPM' : 'ENGINE N1'][i]))));
-      instruments.append(rows);
-    }
+    // ---- instruments: the deck of this aircraft (aircraft/cockpit/decks.js) ----
+    const deck = ui.deck = deckOf(spec);
+    el.dataset.deck = spec.id;
+    for (const [k, v] of Object.entries({ '--dk-paint': deck.theme.paint, '--dk-dark': deck.theme.dark, '--dk-trim': deck.theme.trim })) el.style.setProperty(k, v);
+    plate.textContent = `${spec.name} · ${deck.name}`;
+    instruments.replaceChildren(...deck.items.map((it) => {
+      if (it.s) {
+        const x = screen(it.w, 184);
+        ui.items.push({ ...x, id: it.s, glass: true });
+        return x.el;
+      }
+      const size = it.d.length > 1 ? 90 : 124;
+      return h('div.d-col', it.d.map((id) => { const x = dial(size); ui.items.push({ ...x, w: x.size, h: x.size, id }); return x.canvas; }));
+    }));
+    buildFeatures(m, c);
 
     // ---- switches (left) ----
     switches.replaceChildren();
@@ -239,13 +320,13 @@ export function createDashboard(hud) {
     // Flap lever with detents.
     const stages = spec.flaps.stages;
     const fl = lever({
-      label: 'FLAPS', tone: 'flaps', height: 100, scaleLabels: true, detents: stages.map((_, i) => 1 - i / (stages.length - 1)),
+      label: 'FLAPS', tone: 'flaps', height: 100, scaleLabels: true, detents: stages.map((_, i) => 1 - i / Math.max(1, stages.length - 1)),
       ticks: stages.map((st, i) => ({ v: 1 - i / (stages.length - 1), label: st.deg === 0 ? 'UP' : `${st.deg}` })),
       onInput: (v) => c.setFlaps(Math.round((1 - v) * (stages.length - 1))),
       tooltip: 'Flap lever: drag to a detent (F / V). Automatic flaps follow airspeed unless Manual flaps is on.',
     });
-    ui.flaps = fl;
-    const right = h('div.d-group.small', fl.el);
+    ui.flaps = stages.length > 1 ? fl : null;
+    const right = h('div.d-group.small', ui.flaps && fl.el);
 
     // Gear lever.
     if (spec.gear.retractable) {
@@ -282,9 +363,11 @@ export function createDashboard(hud) {
       switches.insertBefore(sb.el, switches.querySelector('.d-brakes'));
     }
     quadrant.append(right);
+    quadrant.parentElement.classList.toggle('slim', group.children.length < 2);
   }
 
   let flash = 0;
+  let half = 0;
 
   /** Per-frame refresh: instruments and the state of every control from the real aircraft. */
   function update(t, show) {
@@ -298,11 +381,15 @@ export function createDashboard(hud) {
       return;
     }
     flash = (flash + 1) % 8;
-    for (const d of ui.dials) d.draw(t);
-    for (const s of ui.screens) {
-      s.draw(t);
-      if (!t.powered) { s.ctx.fillStyle = 'rgba(4,7,10,0.93)'; s.ctx.fillRect(0, 0, s.w, s.h); s.ctx.fillStyle = COLORS.amber; s.ctx.font = 'bold 30px Arial'; s.ctx.textAlign = 'center'; s.ctx.fillText('NO POWER', s.w / 2, s.h / 2); }
-    }
+    // Half of the instruments are redrawn each frame: 30 pictures a second look the same and cost half.
+    half ^= 1;
+    ui.items.forEach((s, i) => {
+      if (i % 2 !== half) return;
+      paintDisplay(s.ctx, s.id, s.w, s.h, t, m, ui.deck);
+      if (s.glass && !t.powered) { s.ctx.fillStyle = 'rgba(4,7,10,0.93)'; s.ctx.fillRect(0, 0, s.w, s.h); s.ctx.fillStyle = COLORS.amber; s.ctx.font = 'bold 30px Arial'; s.ctx.textAlign = 'center'; s.ctx.fillText('NO POWER', s.w / 2, s.h / 2); }
+    });
+    refreshAp();
+    if (flash % 4 === 0) for (const f of ui.feats) f.update();
     ui.ann.forEach(({ lamp, test }) => {
       const on = !!test(t, m);
       lamp.classList.toggle('lit', on);
@@ -321,9 +408,11 @@ export function createDashboard(hud) {
     if (ui.mix && !ui.mix.dragging) ui.mix.set(t.mixture);
     if (ui.prop && !ui.prop.dragging) ui.prop.set(t.prop);
     const stages = m.spec.flaps.stages;
-    if (!ui.flaps.dragging) ui.flaps.set(1 - m.controls.flapsStage / (stages.length - 1));
-    ui.flaps.readout.textContent = `${Math.round(t.flaps)}°`;
-    ui.flaps.el.classList.toggle('auto', !hud.systems.manualFlaps);
+    if (ui.flaps) {
+      if (!ui.flaps.dragging) ui.flaps.set(1 - m.controls.flapsStage / (stages.length - 1));
+      ui.flaps.readout.textContent = `${Math.round(t.flaps)}°`;
+      ui.flaps.el.classList.toggle('auto', !hud.systems.manualFlaps);
+    }
     if (ui.gear) {
       const down = m.controls.gearDown;
       ui.gear.gear.classList.toggle('down', down);

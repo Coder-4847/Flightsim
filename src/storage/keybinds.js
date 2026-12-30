@@ -53,9 +53,13 @@ export const ACTIONS = [
   a('fuel_dump', 'Fuel dump', 'Systems', ['KeyO']),
   a('crossfeed', 'Fuel crossfeed', 'Systems'),
   a('assist_cycle', 'Cycle flight assist', 'Systems', ['KeyJ']),
+  ...[1, 2, 3, 4, 5, 6].map((n) => a(`feature_${n}`, `Special system ${n} of this aircraft`, 'Systems', [`Digit${n + 1}`])),
 
   a('autopilot_toggle', 'Autopilot on / off', 'Autopilot and time', ['Backslash']),
   a('autothrottle_toggle', 'Autothrottle on / off', 'Autopilot and time', ['Slash']),
+  a('ap_auto', 'Automatic take-off / landing', 'Autopilot and time', ['Enter']),
+  a('ap_go_around', 'Go around (climb away)', 'Autopilot and time', ['Backspace']),
+  a('ap_level', 'Level the wings', 'Autopilot and time', ['End']),
   a('panel_autopilot', 'Autopilot panel', 'Autopilot and time', ['F6']),
   a('time_faster', 'Time compression faster', 'Autopilot and time', ['NumpadAdd', 'Quote']),
   a('time_slower', 'Time compression slower', 'Autopilot and time', ['NumpadSubtract', 'Semicolon']),

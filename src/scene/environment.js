@@ -83,22 +83,6 @@ export class Environment {
         float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
-        // Beyond the map: a round Earth with plains, hills, water and scattered cloud, softened by the air in between.
-        vec3 farGround(vec3 d, float t, vec3 limb) {
-          vec2 p = uEye + d.xz * t;
-          float fade = 1.0 - smoothstep(40000.0, 500000.0, t);
-          vec4 fl = farLand(p, fade); float sea = fl.w;
-          float sun = max(uAtmoSunDir.y, 0.0);
-          vec3 g = fl.rgb * (0.12 + 0.95 * sun);
-          vec3 r = reflect(d, vec3(0.0, 1.0, 0.0));
-          vec3 water = vec3(0.012, 0.035, 0.06) * (0.2 + sun) + limb * 0.12 + uAtmoSunCol * pow(max(dot(r, uAtmoSunDir), 0.0), 60.0) * 0.5 * uAtmoFog.w;
-          g = mix(g, water, sea);
-          float cl = smoothstep(0.56, 0.8, n2(p / 17000.0 + 70.0) * 0.55 + n2(p / 5200.0 + 20.0) * 0.3 + n2(p / 1500.0) * 0.15 * fade + 0.05);
-          g = mix(g, vec3(0.75) * (0.05 + sun), cl * 0.75 * smoothstep(6000.0, 16000.0, uAlt.x));
-          float H = uAtmoFog.y; float k = max(-d.y, 0.02);
-          float haze = 1.0 - exp(-uAtmoFog.x * min(H / k, t) - t * 1.6e-6);
-          return mix(g, limb, haze);
-        }
         void main() {
           vec3 d = normalize(vDir);
           float below = d.y + uAlt.z; // height above the true horizon, which sinks as you climb
@@ -147,7 +131,8 @@ export class Environment {
             if (far < 0.001) col = limb;
             else {
               const float R = 6371000.0; float b = -(R + uAlt.x) * d.y; float disc = b * b - uAlt.x * (2.0 * R + uAlt.x);
-              vec3 g = disc > 0.0 ? farGround(d, uAlt.x * (2.0 * R + uAlt.x) / (b + sqrt(disc)), limb) : col;
+              float t = uAlt.x * (2.0 * R + uAlt.x) / (b + sqrt(max(disc, 0.0)));
+              vec3 g = disc > 0.0 ? farGround(uEye + d.xz * t, d, t, uAlt.x, limb) : col;
               col = mix(limb, g, far);
             }
           }

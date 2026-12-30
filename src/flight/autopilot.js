@@ -60,6 +60,7 @@ export class Autopilot {
     const fast = tw > 0.45 && !spec.glider; // aircraft with thrust to spare climb much faster
     return {
       fbw, heavy,
+      kRollRate: Math.max(0.012, 0.9 / (spec.fcs?.rollRate ?? 90)),
       bankMax: fighter ? 45 : heavy ? 25 : spec.class === 'Business jet' ? 28 : 30,
       vsUp: fighter ? 6000 : fast ? 8000 : heavy ? 2200 : spec.mass.ref > 3500 ? 1800 : 700,
       vsDown: fighter || fast ? 5000 : spec.glider ? 15000 : heavy ? 2500 : 1500,
@@ -292,13 +293,13 @@ export class Autopilot {
       hdgT = guide.end.heading - clamp(guide.lateral * 0.03, -30, 30);
     }
     else if (this.lat === 'RTE') hdgT = this.rteHdg;
-    if (this.phase === 'FLARE') hdgT = this.line.heading - clamp(this.#cross(model) * 0.25, -8, 8);
+    if (this.phase === 'FLARE') hdgT = this.line.heading - clamp(this.#cross(model) * (spec.glider ? 0.07 : 0.25), -8, 8);
     // Steer the ground track, not the nose, so wind does not push the aircraft off the line.
     const track = tel.groundSpeed > 30 ? wrap(Math.atan2(model.vel.x, -model.vel.z) / DEG) : tel.heading;
     const err = angle(hdgT - (Math.abs(angle(track - tel.heading)) < 30 ? track : tel.heading));
     const bankMax = this.phase === 'FLARE' ? 6 : this.lat === 'LOC' && tel.aglFt < 600 ? 12 : this.lat === 'RTE' && this.rteBank ? this.rteBank : prof.bankMax;
     // The faster the aircraft, the more bank a heading change needs.
-    this.bankT = clamp(err * Math.max(1, model.air.tas / (this.plan?.leg === 'FINAL' ? 50 : 170)), -bankMax, bankMax);
+    this.bankT = clamp(err * Math.max(1, model.air.tas / (this.plan?.leg === 'FINAL' ? (spec.glider ? 28 : 50) : 170)), -bankMax, bankMax);
     if (this.lat === 'RTE' && this.ffBank) this.bankT = clamp(this.ffBank + err * 1.2, -bankMax, bankMax);
     if (this.lat === 'LVL') this.bankT = 0;
     this.out.yaw = null;
@@ -606,7 +607,7 @@ export class Autopilot {
     this.lat = 'RTE';
     this.rteBank = 30; this.ffBank = 0;
     const dist = -along;
-    this.rteHdg = p.end.heading - clamp(lateral * (dist > 4000 ? 0.05 : 0.08), -30, 30);
+    this.rteHdg = p.end.heading - clamp(lateral * (5 / Math.max(v, 60)), -30, 30); // slower corrections at higher speed, or it weaves
     const steep = (x) => (x - short) * tanF;
     const shallow = (x) => 6 + (x + (spec.glider ? g.aim ?? 450 : 150)) * Math.tan(1.6 * DEG);
     const soft = spec.glider ? 170 : 40;
@@ -632,7 +633,7 @@ export class Autopilot {
       this.out.roll = clamp(-tel.bank * 0.02, -1, 1); this.out.pitch = 0;
       return;
     }
-    if (prof.fbw) this.out.roll = clamp((bankT - tel.bank) * 0.012, -0.5, 0.5); // the stick commands a roll rate: aim to close the error in ~0.5 s
+    if (prof.fbw) this.out.roll = clamp((bankT - tel.bank) * prof.kRollRate, -0.6, 0.6); // the stick commands a roll rate: close the error in about a second
     else this.out.roll = clamp((bankT - tel.bank) * prof.kRoll - tel.rollRate * 0.006, -0.5, 0.5);
     if (prof.fbw) {
       const vsErr = vsT - tel.vsFpm;
@@ -646,11 +647,11 @@ export class Autopilot {
     } else {
       // The integral term removes the steady vertical-speed error a proportional pitch loop leaves.
       const vsErr = vsT - tel.vsFpm;
-      if (Math.abs(vsErr) < 400) this.vsInt = clamp((this.vsInt ?? 0) + vsErr * 0.0008 * (1 / 120), -4, 4);
+      if (Math.abs(vsErr) < 400 || vsErr * (this.vsInt ?? 0) < 0) this.vsInt = clamp((this.vsInt ?? 0) + clamp(vsErr, -400, 400) * (prof.heavy ? 0.0004 : 0.0008) * (1 / 120), -4, 4);
       // A level turn needs a steady pitch rate: damp only what is on top of it.
       const bank = clamp(tel.bank, -60, 60) * DEG;
       const q = tel.pitchRate - (G * Math.tan(bank) * Math.sin(bank)) / Math.max(tel.tas * KT, 25) / DEG;
-      const pT = clamp(tel.pitch + (vsT - tel.vsFpm) * (this.phase === 'FLARE' ? 0.012 : 0.0022) + this.vsInt, -9, prof.pitchMax);
+      const pT = clamp(tel.pitch + (vsT - tel.vsFpm) * (this.phase === 'FLARE' ? 0.012 : prof.heavy ? 0.003 : 0.0022) + this.vsInt, -9, prof.pitchMax);
       this.out.pitch = prof.heavy ? clamp((pT - tel.pitch) * 0.6 - q * 0.5, -0.6, 0.6) : clamp((pT - tel.pitch) * 0.2 - q * 0.6, -0.5, this.phase === 'FLARE' ? 0.9 : 0.6);
     }
     this.out.roll *= prof.controlK;

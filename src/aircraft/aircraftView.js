@@ -40,6 +40,27 @@ export function hasModel(id) {
 }
 
 const _axisQuat = new THREE.Quaternion();
+const _one = new THREE.Vector3(1, 1, 1);
+
+/** How far the wing tips rise in level flight, as a share of the half span. */
+const FLEX = { citation: 0.018, bizjet: 0.03, regional: 0.035, narrowbody: 0.04, widebody: 0.065, jumbo: 0.05, turboprop72: 0.02, spirit: 0.02 };
+
+/** Bend the wings (and whatever hangs on them) upwards in the vertex shader: every vertex rises with the square of its distance from the body. */
+function flexMaterial(mat, uniforms) {
+  const compile = mat.onBeforeCompile; const key = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = function flexKey() { return `${key.call(this)}|flex`; };
+  mat.onBeforeCompile = function flexCompile(shader, renderer) {
+    compile.call(this, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uBodyInv; uniform vec3 uBodyUp; uniform vec3 uFlex;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  if (uFlex.x > 0.0) {
+    float fz = (uBodyInv * (modelMatrix * vec4(position, 1.0))).z;
+    float fk = max(0.0, abs(fz) - uFlex.y) * uFlex.z;
+    transformed += (uBodyUp * mat3(modelMatrix)) * (uFlex.x * fk * fk);
+  }`);
+  };
+}
 
 export class AircraftView {
   /** `opts.detail` (HIGH, MEDIUM or LOW) builds just that one level instead of all three (the hangar showroom uses this). */
@@ -59,6 +80,13 @@ export class AircraftView {
       this.rigs.push(rig);
     }
     this.root.add(this.lod);
+    const flex = FLEX[spec.id];
+    if (flex) {
+      const half = spec.wing.span / 2;
+      this.flex = { max: flex * half, x: 0, v: 0, uniforms: { uBodyInv: { value: new THREE.Matrix4() }, uBodyUp: { value: new THREE.Vector3(0, 1, 0) }, uFlex: { value: new THREE.Vector3(0, half * 0.12, 1 / (half * 0.88)) } } };
+      const done = new Set();
+      this.lod.traverse((o) => { const mat = o.material; if (o.isMesh && mat && !done.has(mat) && !mat.isShaderMaterial) { done.add(mat); flexMaterial(mat, this.flex.uniforms); } });
+    }
     // Exterior glass would block the view from inside, so it is hidden in cockpit mode.
     this.glassMeshes = [];
     this.root.traverse((o) => { if (o.isMesh && (o.material === this.mats.glass || o.userData.exteriorOnly)) this.glassMeshes.push(o); });
@@ -97,6 +125,7 @@ export class AircraftView {
     const t = model.telemetry;
     const surf = model.surfaces;
     const ctl = this.spec.controls;
+    if (this.flex) this.#bendWings(model, t, dt);
     const elevator = clamp(surf.elevator, -ctl.elevatorDown * DEG, ctl.elevatorUp * DEG);
     const lightsOn = model.controls.lights;
     for (const rig of this.rigs) {
@@ -198,6 +227,22 @@ export class AircraftView {
       b.group.scale.set(0.3 + k * 0.95, 1, 1);
       b.tick(time, k);
     });
+  }
+
+  /** The wings carry the aircraft: they bend with the load and swing back like a spring. */
+  #bendWings(model, t, dt) {
+    const f = this.flex; const u = f.uniforms;
+    const load = model.gear.weightOnWheels ? clamp((t.iasTrue / this.spec.speeds.vr) ** 2 * 0.6, 0, 0.6) : clamp(t.nz, 0, 2.4);
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 0.016) { const h = Math.min(left, 0.016); f.v += ((load - f.x) * 90 - f.v * 5) * h; f.x += f.v * h; }
+    u.uFlex.value.x = Math.max(0, f.x) * f.max;
+    for (const rig of this.rigs) {
+      for (const l of [...rig.lights.nav, ...rig.lights.strobes]) { // the tip lights ride along
+        const k = Math.max(0, Math.abs(l.position.z) - u.uFlex.value.y) * u.uFlex.value.z;
+        l.userData.y0 ??= l.position.y; l.position.y = l.userData.y0 + u.uFlex.value.x * k * k;
+      }
+    }
+    u.uBodyInv.value.compose(this.root.position, this.root.quaternion, _one).invert();
+    u.uBodyUp.value.set(0, 1, 0).applyQuaternion(this.root.quaternion);
   }
 
   #animateLights(rig, on, time, model) {

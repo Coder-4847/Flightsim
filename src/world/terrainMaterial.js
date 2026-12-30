@@ -579,6 +579,14 @@ export function createTerrainMaterial(zones, biome, snowLine = 99999) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += vec3(1.0, 0.76, 0.40) * gEmit * uNight * 0.9;`);
     applyAtmosphere(shader);
+    // From high up the ground outside the map is shaded exactly like the sky dome's, so the last tile has no edge.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <tonemapping_fragment>', `
+  float farHigh = farK * smoothstep(5000.0, 14000.0, cameraPosition.y);
+  if (farHigh > 0.0) {
+    vec3 fd = vWPos - cameraPosition; float ft = length(fd); fd /= ft;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, farGround(vWPos.xz, fd, ft, cameraPosition.y, atmoSky(vec3(fd.x, 0.0, fd.z)) * 0.93), farHigh);
+  }
+  #include <tonemapping_fragment>`);
   };
   material.userData.uniforms = uniforms;
   return material;

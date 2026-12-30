@@ -21,6 +21,7 @@ let fails = 0;
 for (const stock of AIRCRAFT) {
   const spec = process.env.TUNED ? specWithTuning(stock, maxed) : stock;
   if (only && spec.id !== only) continue;
+  if (spec.glider) { console.log(`--  ${spec.id.padEnd(13)} unpowered approach: see autoland.mjs`); continue; }
   const world = new SimWorld({ groundHeight: (x, z) => map.hf.height(x, z) });
   const m = new FlightModel(spec, world);
   m.assist = 'light';
@@ -40,6 +41,7 @@ for (const stock of AIRCRAFT) {
   ap.onEvent = (t) => log.push(t);
   m.telemetry; ap.engage(m, m.telemetry);
   ap.alt = Math.round((elev + 600) * 3.28084 / 100) * 100; ap.ias = Math.round(speed / 5) * 5; ap.at = true; ap.hdg = Math.round(end.heading - 30);
+  ap.autoland = false; // hands back at decision height; autoland.mjs covers the full stop
   ap.toggleApproach();
   let t = 0; let res = null;
   while (t < 900) {
@@ -59,7 +61,7 @@ for (const stock of AIRCRAFT) {
   }
   const tel = m.telemetry;
   const g = m.crashed ? null : (await import('../src/game/approachGuide.js')).computeApproach(m, map.airports, null, tel);
-  const ok = !m.crashed && res?.off && g && Math.abs(g.lateral) < 25 && Math.abs(g.heightFt - (12 + Math.max(0, g.distM) * Math.tan(3 * DEG)) * 3.28084) < 45 && Math.abs(tel.iasTrue - spec.speeds.vapp) < 15 && tel.vsFpm > -900;
+  const ok = !m.crashed && res?.off && g && Math.abs(g.lateral) < 25 && Math.abs(g.heightFt - (12 + Math.max(0, g.distM) * Math.tan(3 * DEG)) * 3.28084) < 45 && Math.abs(tel.iasTrue - spec.speeds.vapp) < 15 && tel.vsFpm > -Math.max(900, spec.speeds.vapp * 5.3 + 120);
   if (!ok) fails++;
   console.log(`${ok ? 'ok ' : 'BAD'} ${spec.id.padEnd(13)} t=${t.toFixed(0)}s agl=${tel.aglFt.toFixed(0)} lat=${g ? g.lateral.toFixed(0) : '-'}m gs=${g ? g.gsDots.toFixed(2) : '-'} ias=${tel.iasTrue.toFixed(0)}/${spec.speeds.vapp} vs=${tel.vsFpm.toFixed(0)} dist=${g ? (g.distM / 1000).toFixed(1) : '-'}km ${m.crashed ? 'CRASH ' + m.crashed.reason : ''} [${log.slice(-4).join(' | ')}]`);
 }

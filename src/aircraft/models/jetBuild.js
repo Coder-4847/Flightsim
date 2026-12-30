@@ -105,6 +105,7 @@ export function buildJet(spec, mats, detail, id = spec.id) {
     const nac = buildNacelle(E, J, detail, parts, at);
     root.add(nac.fan);
     rig.fans.push(nac.fan);
+    if (nac.reverser) { root.add(nac.reverser); rig.morphs.push((sp) => nac.setReverse(sp.pos.reverse ?? 0)); }
     if (E.rear) {
       const side = Math.sign(pos.z);
       const bodyW = fus.halfWidth(pos.x) * 0.85;

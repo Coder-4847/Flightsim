@@ -113,7 +113,20 @@ export function buildNacelle(e, J, detail, parts, at) {
   // The fan assembly sits in the nacelle frame at x = xFan.
   const fan = makeFanAssembly(fanR, J, detail, { blades: e.blades ?? 24, spinnerMat: e.spinnerMat ?? J.nacelle });
   fan.position.set(at.x + xFan, at.y, at.z);
-  return { fan, extent: { front: at.x + xf, back: at.x + xPlug, rMax: r } };
+  // Thrust reverser: the aft cowl slides back and uncovers a ring of turning vanes. Drawn only while it is open.
+  const reverser = new THREE.Group();
+  const radAt = (x) => { for (let i = 1; i < outer.length; i++) if (x >= outer[i][0]) { const [x0, r0] = outer[i - 1]; const [x1, r1] = outer[i]; return r1 + (r0 - r1) * ((x - x1) / (x0 - x1)); } return rn; };
+  const xOpen = xf - len * 0.4; const travel = Math.min(len * 0.2, 0.75);
+  const line = (a, b, lift, n) => Array.from({ length: n + 1 }, (_, i) => { const x = a + (b - a) * (i / n); return [x, radAt(x) + lift]; });
+  reverser.add(new THREE.Mesh(revolve(line(xOpen, xOpen - travel - 0.04, 0.008, 4), seg, { crease: 70 }), J.intake));
+  const vanes = [];
+  for (let i = 1; i < 6; i++) { const x = xOpen - (travel * i) / 6; vanes.push(revolve([[x + 0.012, radAt(x) + 0.006], [x, radAt(x) + 0.03], [x - 0.012, radAt(x) + 0.006]], seg, { crease: 20 })); }
+  reverser.add(new THREE.Mesh(merge(vanes), J.engineMetal));
+  const sleeve = new THREE.Mesh(revolve([[xOpen, radAt(xOpen) - 0.03], ...line(xOpen, xFanNozzle, 0.016, 6)], seg, { crease: 60 }), J.nacelle);
+  reverser.add(sleeve);
+  reverser.position.set(at.x, at.y, at.z); reverser.visible = false;
+  const setReverse = (k) => { reverser.visible = k > 0.01; sleeve.position.x = -travel * k; };
+  return { fan, reverser, setReverse, extent: { front: at.x + xf, back: at.x + xPlug, rMax: r } };
 }
 
 /** Pylon: a vertical airfoil joining the nacelle top to the wing underside. */

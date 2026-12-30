@@ -22,7 +22,7 @@ export const TRACKS = [
     apply(spec, L) {
       const e = spec.engines.spec;
       const k = 1 + 0.05 * L;
-      scale(e, 'power', k); scale(e, 'staticThrust', k); scale(e, 'thrust', k); scale(e, 'thrustDry', k);
+      scale(e, 'power', k); scale(e, 'staticThrust', k); scale(e, 'thrust', k); scale(e, 'thrustDry', k); scale(e, 'capture', k);
       scale(e, 'fuelFlowMax', 1 + 0.02 * L); scale(e, 'fuelFlowAb', 1 + 0.02 * L);
       spec.tuneRatio.thrust = k; // the autopilot lowers its throttle gain by this much
     },

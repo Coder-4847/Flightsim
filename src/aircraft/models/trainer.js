@@ -89,7 +89,7 @@ export function buildTrainer(spec, mats, detail) {
       rings: [-4.6, -2.6, -0.4, 1.0, 2.8],
       frames: [],
       seams: [[-3.0, -35, -3.0, 40], [-2.0, -50, -2.0, 50], [3.5, -30, 4.6, 0], [4.2, -40, 4.2, 40], [0.0, 60, 3.0, 62]],
-      regs: [{ x: -2.6, a: 18, size: 0.34, stretch: 1.0 }],
+      regs: [{ x: -2.7, a: 40, size: 0.34, stretch: 1.0 }],
       stencils: [{ str: 'TUTOR T-39', x: 4.3, a: 8, size: 0.11 }, { str: 'NO STEP', x: -1.2, a: -34, size: 0.05, color: '#a02020' }, { str: 'DANGER  INTAKE', x: 1.6, a: -10, size: 0.045, color: '#a02020' }],
       blobs: [
         { x: -5.4, a: 0, rx: 1.0, ry: 0.4, color: '#3a2c22', alpha: 0.6 }, // jet-pipe heat stain
@@ -110,7 +110,7 @@ export function buildTrainer(spec, mats, detail) {
       fin: {
         sections: FIN, z0: 0, z1: 2.55, base: wb, under: wb, seams: [{ z0: 0.12, z1: 2.55, xf: finHinge }], dirt: 0.5, seed: 9,
         stripes: [{ p0: -0.6, p1: 1.6, color: L.stripe ?? '#c53030', z0: 1.9, z1: 2.55, both: true }, { p0: -0.6, p1: 1.6, color: L.stripe2 ?? '#1d2b44', z0: 1.82, z1: 1.9, both: true }],
-        text: [{ str: spec.registration, z: 1.0, p: 0.9, size: 0.22, rot: Math.PI / 2, color: L.regColor ?? '#1a2230' }],
+        text: [{ str: spec.registration, z: 1.0, p: 0.9, size: 0.22, rot: Math.PI / 2, color: L.regColor ?? '#1a2230', flip: true }, { str: spec.registration, z: 1.0, p: 0.9, size: 0.22, rot: Math.PI / 2, color: L.regColor ?? '#1a2230', upper: false }],
       },
       tank: { sections: [{ z: -1.5, x: 0, y: 0, chord: 0.8, t: 0.1 }, { z: 1.5, x: 0, y: 0, chord: 0.8, t: 0.1 }], z0: -1.5, z1: 1.5, base: L.stripe ?? '#c53030', under: L.stripe ?? '#c53030', stripes: [{ p0: -0.3, p1: 0.3, color: wb, z0: -0.6, z1: 0.6 }], dirt: 0.3, seed: 12 },
     });

@@ -202,7 +202,11 @@ export function createFlightSetup({ settings, saves, stage, onFly, onBack, onSho
 
   function selectIndex(i) {
     const idx = Math.max(0, Math.min(AIRCRAFT.length - 1, i));
-    state.aircraftId = AIRCRAFT[idx].id;
+    const was = AIRCRAFT.find((a) => a.id === state.aircraftId); const now = AIRCRAFT[idx];
+    state.aircraftId = now.id;
+    // The Shuttle, X-15 and X-43 are launched or dropped, so they begin in the air unless the pilot picks otherwise.
+    if (now.glider && !was?.glider && state.startMode !== 'final') { state.startMode = 'air'; paintStart(); }
+    else if (!now.glider && was?.glider && state.startMode === 'air') { state.startMode = 'runway'; paintStart(); }
     persist();
     stage?.hangar.select(idx);
     paintAircraft();

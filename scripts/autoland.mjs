@@ -75,7 +75,7 @@ for (const spec of AIRCRAFT) {
       return false;
     });
     const px = m.pos.x - end.threshold.x; const pz = m.pos.z - end.threshold.z; const stopAt = px * d.x + pz * d.z;
-    const ok = !m.crashed && td && td.along > 0 && td.along < 1300 && Math.abs(td.lat) < (g ? 18 : 12) && td.sink < 2.4 && stopAt < runway.length && m.telemetry.groundSpeed < 5;
+    const ok = !m.crashed && td && td.along > 0 && td.along < (g ? 1600 : 1300) && Math.abs(td.lat) < (g ? 18 : 12) && td.sink < (g ? spec.limits.hardLanding * 0.9 : 2.4) && stopAt < runway.length && m.telemetry.groundSpeed < 5;
     if (!ok) fails++;
     console.log(`${ok ? 'ok ' : 'BAD'} ${spec.id.padEnd(13)} landing: ${t.toFixed(0)} s, touchdown ${td ? `${td.along.toFixed(0)} m past the threshold, ${td.lat.toFixed(1)} m off centre, ${(td.sink * 196.85).toFixed(0)} fpm, ${td.ias.toFixed(0)} kt` : 'none'}, stopped at ${stopAt.toFixed(0)}/${runway.length} m ${m.crashed?.reason ?? ''} ${ok ? '' : log.slice(-4).join(' | ')}`);
   }

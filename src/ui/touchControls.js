@@ -212,7 +212,7 @@ export function createTouchControls(hud, input, settings) {
       }
       const b = h(`button.tc-btn.${cls}`, { type: 'button', title: f.tip, onclick: () => controls()?.feature(id) }, f.label);
       if (f.guard) b.classList.add('guard');
-      featItems.push(() => { if (f.kind === 'toggle') b.classList.toggle('on', !!sp.on[id]); if (f.kind === 'select') { const t = `${f.label} ${f.options[sp.sel[id]][0]}`; if (b.textContent !== t) b.textContent = t; } });
+      featItems.push(() => { if (f.kind === 'toggle') b.classList.toggle('on', !!sp.on[id]); if (f.kind === 'select') { const t = `${cls === 'top' ? f.label.split(' ')[0] : f.label} ${f.options[sp.sel[id]][0]}`; if (b.textContent !== t) b.textContent = t; } });
       return b;
     };
     featGrid.replaceChildren(...sp.ids.map((id) => make(id, 'sheet')));

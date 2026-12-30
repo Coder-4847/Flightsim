@@ -175,7 +175,7 @@ export function createDashboard(hud) {
     if (!m) return;
     WIN.spd.val.textContent = a.mach ? `M${a.mach.toFixed(2)}` : a.at || a.on ? Math.round(a.ias) : '---';
     WIN.hdg.val.textContent = a.on ? pad3(a.hdg) : '---';
-    WIN.alt.val.textContent = Math.round(a.alt);
+    WIN.alt.val.textContent = a.on ? Math.round(a.alt) : '---';
     const lit = (b, on) => b.classList.toggle('on', !!on);
     lit(AP.ap, a.on); lit(AP.at, a.at); lit(AP.nav, a.on && a.lat === 'NAV'); lit(AP.appr, a.on && (a.appr || a.lat === 'LOC'));
     lit(AP.to, a.on && a.auto === 'TAKEOFF'); lit(AP.land, a.on && a.auto === 'LAND'); lit(AP.ga, a.on && a.auto === 'GO-AROUND'); lit(AP.lvl, a.on && a.auto === 'LEVEL');

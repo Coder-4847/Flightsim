@@ -8,7 +8,7 @@ import { TIME_SCALES } from '../../game/timeScale.js';
 const pad3 = (n) => String(((Math.round(n) % 360) + 360) % 360 || 360).padStart(3, '0');
 
 export function createAutopilotPanel(hud) {
-  const panel = hud.panels.create({ id: 'autopilot', title: 'Autopilot and time', x: 352, y: 120, width: 350, hint: 'F6' });
+  const panel = hud.panels.create({ id: 'autopilot', title: 'Autopilot and time', x: 352, y: 120, width: 400, hint: 'F6' });
   const status = h('div.ap-status', 'AP OFF');
   const master = button('AP', { onClick: () => hud.controls.perform('autopilot_toggle'), tooltip: 'Autopilot on / off (\\)', className: 'ap-master' });
   const thrBtn = button('A/T', { onClick: () => hud.controls.perform('autothrottle_toggle'), tooltip: 'Autothrottle holds the speed below (/)' });
@@ -20,7 +20,7 @@ export function createAutopilotPanel(hud) {
   const flcBtn = button('FLC', { onClick: () => mode('vert', 'FLC'), tooltip: 'Climb or descend to the altitude at the selected speed' });
   const machBtn = button('MACH', { onClick: () => { const a = ap(); a.mach = a.mach ? null : Math.round(hud.model.telemetry.mach * 20) / 20; if (a.mach) a.at = true; refresh(); }, tooltip: 'Hold a Mach number instead of a speed in knots' });
   const autolandBtn = button('AUTOLAND', { onClick: () => { ap().autoland = !ap().autoland; refresh(); }, tooltip: 'On: approaches continue to touchdown and a full stop. Off: you land from 200 ft' });
-  const toBtn = button('AUTO TAKE-OFF', { onClick: () => hud.controls.autoTakeoff(), tooltip: 'Take off by itself from the runway you stand on' });
+  const toBtn = button('AUTO TAKE\u2011OFF', { onClick: () => hud.controls.autoTakeoff(), tooltip: 'Take off by itself from the runway you stand on' });
   const landBtn = button('AUTO LAND', { onClick: () => hud.controls.autoLand(), tooltip: 'Fly to the airport chosen here (or the nearest) and land' });
   const gaBtn = button('GO AROUND', { onClick: () => hud.controls.goAround(), tooltip: 'Break off the landing and climb away (Backspace)' });
   const levelBtn = button('LEVEL', { onClick: () => hud.controls.levelOff(), tooltip: 'Wings level, hold this height (End)' });
@@ -110,10 +110,10 @@ export function createAutopilotPanel(hud) {
 
   function refresh() {
     const a = ap();
-    vals.hdg.textContent = `${pad3(a.hdg)}°`;
-    vals.alt.textContent = `${Math.round(a.alt)} ft`;
+    vals.hdg.textContent = a.on ? `${pad3(a.hdg)}°` : '---';
+    vals.alt.textContent = a.on ? `${Math.round(a.alt)} ft` : '---';
     vals.vs.textContent = `${a.vs > 0 ? '+' : ''}${Math.round(a.vs)}`;
-    vals.ias.textContent = a.mach ? `M ${a.mach.toFixed(2)}` : `${Math.round(a.ias)} kt`;
+    vals.ias.textContent = a.mach ? `M ${a.mach.toFixed(2)}` : a.on || a.at ? `${Math.round(a.ias)} kt` : '---';
     master.classList.toggle('on', a.on);
     thrBtn.classList.toggle('on', a.at);
     apprBtn.classList.toggle('on', a.on && (a.appr || a.lat === 'LOC'));
@@ -124,8 +124,8 @@ export function createAutopilotPanel(hud) {
     flcBtn.classList.toggle('on', a.on && a.vert === 'FLC');
     machBtn.classList.toggle('on', !!a.mach);
     autolandBtn.classList.toggle('on', a.autoland);
-    toBtn.classList.toggle('on', a.auto === 'takeoff');
-    landBtn.classList.toggle('on', a.auto === 'land');
+    toBtn.classList.toggle('on', a.on && a.auto === 'TAKEOFF');
+    landBtn.classList.toggle('on', a.on && a.auto === 'LAND');
     status.textContent = a.on ? `AP ${a.status}` : 'AP OFF';
     status.classList.toggle('live', a.on);
     const t = hud.controls.time;

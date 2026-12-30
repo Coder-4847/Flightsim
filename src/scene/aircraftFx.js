@@ -346,7 +346,7 @@ export class AircraftFx {
     if (rocket) {
       const far = _p.set(sp.boost?.attached ? -14 : -spec.geometry.length * 0.62, 0, 0).clone(); const thick = smooth(0.0005, 0.02, air.sigma);
       this.#trail('rocket', far, gap(9), (p, age) => { puffs.add(p, Z, 15, 2.2 * rocket + 0.6, 20 * rocket + 2, 1, 0.99, 0.97, 0.35 * thick, 0, age); });
-      this.#trail('fire', far, gap(4), (p, age) => puffs.add(p, _v.copy(model.vel).multiplyScalar(0.3), Math.max(0.12, dt * 1.8), 2.4 * rocket, 4 * rocket, 1, 0.62, 0.25, 0.8, 1, age));
+      this.#trail('fire', far, gap(4), (p, age) => puffs.add(p, Z, Math.max(0.12, dt * 1.8), 2.4 * rocket, 4 * rocket, 1, 0.62, 0.25, 0.8, 1, age));
     } else { this.#stop('rocket'); this.#stop('fire'); }
 
     // ---- wheels: a puff as each tyre spins up; skids scrape sparks and dust ----
@@ -408,7 +408,7 @@ export class AircraftFx {
       const flap = 1 + 0.03 * Math.sin(performance.now() * 0.011);
       c.scale.set(0.35 + 0.65 * k, Math.max(0.05, k ** 1.5) * flap, Math.max(0.05, k ** 1.5) / flap);
     };
-    const r = Math.sqrt(this.spec.chuteArea ?? 14) * 0.62;
+    const r = Math.min(6.1, Math.sqrt(this.spec.chuteArea ?? 14) * 0.7);
     show('drag', sp.pos.chute ?? 0, () => chuteMesh(r, this.spec.id === 'shuttle' ? ['#c9552d', '#f1eee6'] : ['#e2661f', '#f3f0e8'], r * 3.4), _p.set(-L * 0.45, this.spec.id === 'shuttle' ? 3.6 : 0.4, 0).clone(), false);
     show('brs', sp.pos.brs ?? 0, () => chuteMesh(7.5, ['#e04a2a', '#ffffff'], 13), _p.set(0, 1, 0).clone(), true);
   }

@@ -130,7 +130,7 @@ const buildShuttle = buildCraft({
   body: { stations: STS_BODY, step: 0.5 },
   paint: (spec) => ({
     bellyAngle: -22, windowP: 4,
-    ribbons: [{ x0: 12, x1: 21.2, lo: () => -90, hi: (x) => -22 + Math.max(0, x - 13) * 4.4, color: '#17191c' }],
+    ribbons: [{ x0: -15.4, x1: 12.1, lo: () => -90, hi: () => -22, color: '#17191c' }, { x0: 12, x1: 21.2, lo: () => -90, hi: (x) => -22 + Math.max(0, x - 13) * 4.4, color: '#17191c' }],
     rings: [-12, -9, -6, -3, 0, 3, 6, 9, 11.5, 14], seams: [[-12, 90, 11.3, 90], [-12, 32, 11.3, 32], [-14, 5, 12, 5]],
     regs: [{ x: -1, a: 14, size: 0.85, str: 'UNITED STATES', color: '#1a1d22' }, { x: 12.4, a: 22, size: 0.55, str: spec.registration, color: '#1a1d22' }],
     extra: (P) => {
@@ -175,7 +175,12 @@ const buildShuttle = buildCraft({
       p.add('metal', cylX(1.05, 1.05, 6, 20), T(-3, 0, 0)); p.add('chrome', cylX(0.6, 0.35, 2.4, 16), T(3.6, 0.1, 0));
       p.add('chrome', tubeBetween(vec(-8, 0.9, -1.7), vec(8, 0.9, -1.7), 0.12, 0.12, 8)); p.add('trim', sphereG(0.24), T(8, 0.9, -1.7));
     });
-    rig.morphs.push((sp) => { const k = sp.pos.payload ?? 0; for (const d of doors) d.set(k); cargo.visible = k > 0.02; cargo.position.y = 1.6 + k * 0.65; });
+    rig.morphs.push((sp) => { const k = sp.pos.payload ?? 0; for (const d of doors) d.set(k); cargo.visible = k > 0.02; cargo.position.y = 1.6 + k * 1.25; frames.visible = k > 0.02; });
+    // Bay frames and the gold-lined floor, seen when the doors are open.
+    const frames = part(ctx, [0, 0, 0], (p) => {
+      for (let x = -11; x < 10.8; x += 1.8) p.add('metal', bodyPatch(body, rad([[x, 21], [x + 0.18, 21], [x + 0.18, 159], [x, 159]]), { lift: 0.06, nu: 1, nv: 16 }));
+      for (const a of [30, 146]) p.add('trim', bodyPatch(body, rad([[-11.4, a], [10.7, a], [10.7, a + 4], [-11.4, a + 4]]), { lift: 0.065, nu: 20, nv: 1 }));
+    });
     const omsGlow = [1, -1].map((s) => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.4, 4, 16, 1, true).rotateZ(Math.PI / 2).translate(-2, 0, 0), new THREE.MeshBasicMaterial({ color: 0xa8c8ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); m.position.set(-16.7, 2.75, s * 1.95); root.add(m); return m; });
     rig.morphs.push((sp) => { for (const m of omsGlow) m.visible = !!sp.on.oms; });
     // The second half of the split rudder opens the other way.

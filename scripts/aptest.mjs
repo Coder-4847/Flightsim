@@ -46,12 +46,15 @@ const scenarios = [
   { name: 'vs +800 to +1000', dur: 260, setup: (ap, m) => { ap.vert = 'VS'; ap.vs = 800; ap.alt += 1000; ap.at = true; }, check: (r, ap) => Math.abs(r.tel.altitudeFt - ap.alt) < 100 },
 ];
 
+// Unpowered types can only turn on the way down.
+const gliding = [{ name: 'gliding turn to 90', dur: 200, alt0: 60000, setup: (ap) => { ap.hdg = 90; }, check: (r) => Math.abs(angle(r.tel.heading - 90)) < 4 && Math.abs(r.tel.bank) < 6 }];
+
 let fails = 0;
 for (const stock of AIRCRAFT) {
   const spec = process.env.TUNED ? specWithTuning(stock, maxed) : stock;
   if (only && spec.id !== only) continue;
   const row = [];
-  for (const sc of scenarios) {
+  for (const sc of spec.glider ? gliding.map((g) => ({ ...g, speed: spec.glider.speed })) : scenarios) {
     const r = run(spec, sc);
     const ok = !r.crashed && sc.check(r, r.ap);
     if (!ok) fails++;

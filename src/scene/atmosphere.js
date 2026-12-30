@@ -36,6 +36,22 @@ vec4 farLand(vec2 p, float fade) {
   float hue = farN(p / 14000.0 + 40.0) * 0.6 + farN(p / 4200.0 + 5.0) * 0.4 * fade;
   vec3 land = mix(uFarA, uFarB, hue) * (0.75 + 0.5 * mix(0.5, farN(p / 1700.0), fade));
   return vec4(land, smoothstep(uFarSea + 0.015, uFarSea - 0.015, big));
+}
+// Beyond the map: a round Earth with plains, hills, water and scattered cloud, softened by the air in between.
+// p: place on the ground, d: view direction, t: distance, alt: height of the eye, limb: colour of the haze at the horizon.
+vec3 farGround(vec2 p, vec3 d, float t, float alt, vec3 limb) {
+  float fade = 1.0 - smoothstep(40000.0, 500000.0, t);
+  vec4 fl = farLand(p, fade); float sea = fl.w;
+  float sun = max(uAtmoSunDir.y, 0.0);
+  vec3 g = fl.rgb * (0.12 + 0.95 * sun);
+  vec3 r = reflect(d, vec3(0.0, 1.0, 0.0));
+  vec3 water = vec3(0.012, 0.035, 0.06) * (0.2 + sun) + limb * 0.12 + uAtmoSunCol * pow(max(dot(r, uAtmoSunDir), 0.0), 60.0) * 0.5 * uAtmoFog.w;
+  g = mix(g, water, sea);
+  float cl = smoothstep(0.56, 0.8, farN(p / 17000.0 + 70.0) * 0.55 + farN(p / 5200.0 + 20.0) * 0.3 + farN(p / 1500.0) * 0.15 * fade + 0.05);
+  g = mix(g, vec3(0.75) * (0.05 + sun), cl * 0.75 * smoothstep(6000.0, 16000.0, alt));
+  float H = uAtmoFog.y; float k = max(-d.y, 0.02);
+  float haze = 1.0 - exp(-uAtmoFog.x * min(H / k, t) - t * 1.6e-6);
+  return mix(g, limb, haze);
 }`;
 
 /** GLSL declared before everything else in a fragment shader that uses the atmosphere. */

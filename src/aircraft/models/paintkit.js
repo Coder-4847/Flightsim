@@ -102,6 +102,7 @@ export function paintPanel(rect, o) {
       g.rotate(t.rot ?? 0);
       g.scale(1, -1);
       if (t.upper === false) g.scale(1, -1);
+      if (t.flip) g.scale(1, -1); // fins: the panel is seen from the other side
       g.fillStyle = t.color ?? '#1a1c20';
       g.font = `bold ${(t.size ?? 0.05) * 100}px ${FONT}`;
       g.textAlign = 'center'; g.textBaseline = 'middle';

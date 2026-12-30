@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { smoothstep } from '../util/noise.js';
-import { ATMO_GLSL, atmosphere } from './atmosphere.js';
+import { ATMO_GLSL, FAR_GLSL, atmosphere } from './atmosphere.js';
 import { SKY_GLSL } from './skyMap.js';
 
 // Sky, sun/moon, stars, ambient light and fog, driven by the time of day. Weather (clouds,
@@ -24,6 +24,11 @@ const OVERCAST_SKY = new THREE.Color('#8f99a5');
 const OVERCAST_ZENITH = new THREE.Color('#6d7885');
 const MOON_COLOR = new THREE.Color('#9db4ff');
 const GROUND_TINT = new THREE.Color('#4f5a48');
+
+/** Far ground seen from great height, beyond the modelled map: base colour, second colour, share of water. */
+const FAR_GROUND = {
+  grass: ['#3d4f2a', '#5d6237', 0.36], desert: ['#8a6b45', '#a5855a', 0.2], snow: ['#b9c4cf', '#6f7d80', 0.36], coast: ['#30492c', '#7a7a50', 0.8],
+};
 
 export class Environment {
   constructor(scene) {
@@ -58,7 +63,8 @@ export class Environment {
       side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       uniforms: {
         ...atmosphere.uniforms,
-        moonDir: { value: this.moonDir }, night: { value: 0 }, overcast: { value: 0 }, uTime: { value: 0 },
+        moonDir: { value: this.moonDir }, uAlt: { value: new THREE.Vector4(0, 1, 0, 0) }, uEye: { value: new THREE.Vector2() },
+        night: { value: 0 }, overcast: { value: 0 }, uTime: { value: 0 },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -69,14 +75,36 @@ export class Environment {
       fragmentShader: `
         ${ATMO_GLSL}
         ${SKY_GLSL}
+        ${FAR_GLSL}
+        uniform vec4 uAlt; // height above the sea (m), air density up here (0..1), sine of the horizon dip, how much space shows
+        uniform vec2 uEye;
         uniform vec3 moonDir; uniform float night; uniform float overcast; uniform float uTime;
         varying vec3 vDir;
         float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+        // Beyond the map: a round Earth with plains, hills, water and scattered cloud, softened by the air in between.
+        vec3 farGround(vec3 d, float t, vec3 limb) {
+          vec2 p = uEye + d.xz * t;
+          float fade = 1.0 - smoothstep(40000.0, 500000.0, t);
+          vec4 fl = farLand(p, fade); float sea = fl.w;
+          float sun = max(uAtmoSunDir.y, 0.0);
+          vec3 g = fl.rgb * (0.12 + 0.95 * sun);
+          vec3 r = reflect(d, vec3(0.0, 1.0, 0.0));
+          vec3 water = vec3(0.012, 0.035, 0.06) * (0.2 + sun) + limb * 0.12 + uAtmoSunCol * pow(max(dot(r, uAtmoSunDir), 0.0), 60.0) * 0.5 * uAtmoFog.w;
+          g = mix(g, water, sea);
+          float cl = smoothstep(0.56, 0.8, n2(p / 17000.0 + 70.0) * 0.55 + n2(p / 5200.0 + 20.0) * 0.3 + n2(p / 1500.0) * 0.15 * fade + 0.05);
+          g = mix(g, vec3(0.75) * (0.05 + sun), cl * 0.75 * smoothstep(6000.0, 16000.0, uAlt.x));
+          float H = uAtmoFog.y; float k = max(-d.y, 0.02);
+          float haze = 1.0 - exp(-uAtmoFog.x * min(H / k, t) - t * 1.6e-6);
+          return mix(g, limb, haze);
+        }
         void main() {
           vec3 d = normalize(vDir);
-          vec3 col = skyRadiance(vec3(d.x, max(d.y, 0.0), d.z));
+          float below = d.y + uAlt.z; // height above the true horizon, which sinks as you climb
+          vec3 col = skyRadiance(normalize(vec3(d.x, max(below, 0.0), d.z)));
+          float up = max(below, 0.0) + 0.035;
+          col *= (1.0 - exp(-3.2 * uAlt.y / up)) / (1.0 - exp(-3.2 / up)); // thinner air overhead: the sky darkens to black
           float s = max(dot(d, uAtmoSunDir), 0.0);
           // Sun disc and a tight corona (the broad glow is part of atmoSky).
           col += uAtmoSunCol * (smoothstep(0.99994, 0.99998, s) * 40.0 + pow(s, 1500.0) * 4.0) * (1.0 - overcast * 0.9) * uAtmoFog.w;
@@ -92,8 +120,9 @@ export class Environment {
           // Moon disc and stars fade in at night, and are hidden under cloud.
           float m = max(dot(d, moonDir), 0.0);
           col += vec3(0.85, 0.9, 1.0) * smoothstep(0.9993, 0.9996, m) * night * (1.0 - overcast);
-          if (night > 0.01) {
-            float sky = night * (1.0 - overcast) * smoothstep(0.0, 0.3, d.y);
+          float dark = max(night, uAlt.w);
+          if (dark > 0.01) {
+            float sky = dark * (1.0 - overcast) * smoothstep(0.0, 0.3, d.y);
             // Two star layers of round points with varied brightness and colour, plus the Milky Way.
             for (int k = 0; k < 2; k++) {
               vec3 q = d * (k == 0 ? 170.0 : 320.0);
@@ -112,7 +141,16 @@ export class Environment {
             float mw = n2(mp) * 0.5 + n2(mp * 2.7) * 0.3 + n2(mp * 7.0) * 0.2;
             col += vec3(0.022, 0.026, 0.04) * band * smoothstep(0.25, 0.8, mw) * sky;
           }
-          if (d.y < 0.0) col = atmoSky(vec3(d.x, 0.0, d.z)) * 0.93;
+          if (d.y < 0.0) {
+            vec3 limb = atmoSky(vec3(d.x, 0.0, d.z)) * 0.93;
+            float far = smoothstep(1500.0, 5000.0, uAlt.x);
+            if (far < 0.001) col = limb;
+            else {
+              const float R = 6371000.0; float b = -(R + uAlt.x) * d.y; float disc = b * b - uAlt.x * (2.0 * R + uAlt.x);
+              vec3 g = disc > 0.0 ? farGround(d, uAlt.x * (2.0 * R + uAlt.x) / (b + sqrt(disc)), limb) : col;
+              col = mix(limb, g, far);
+            }
+          }
           col = mix(col, uAtmoHorizon * 0.9 + vec3(0.03), overcast * 0.85 * (1.0 - uHdrMix));
           col += (h2(gl_FragCoord.xy) - 0.5) * 0.004; // hides banding in smooth gradients
           gl_FragColor = vec4(col, 1.0);
@@ -125,6 +163,12 @@ export class Environment {
     this.sky.frustumCulled = false;
     scene.add(this.sky);
     this.setHour(12);
+  }
+
+  /** Land seen beyond the edge of the map from high up. */
+  setBiome(biome) {
+    const [a, b, sea] = FAR_GROUND[biome] ?? FAR_GROUND.grass; const u = atmosphere.uniforms;
+    u.uFarA.value.set(a); u.uFarB.value.set(b); u.uFarSea.value = sea;
   }
 
   /** Share the photographic sky's uniforms with the dome (skyMap.js). */
@@ -260,6 +304,9 @@ export class Environment {
       if (Math.abs(this.hour - before) > 0.0005 || this.timeScale > 1) this.setHour(this.hour);
     }
     this.sky.position.copy(cameraPosition);
+    const alt = Math.max(0, cameraPosition.y); const sigma = Math.exp(-Math.max(0, alt - 6000) / 7600);
+    this.skyMaterial.uniforms.uAlt.value.set(alt, sigma, Math.sqrt(2 * alt / 6371000), 0.85 * (1 - smoothstep(0.012, 0.09, sigma)));
+    this.skyMaterial.uniforms.uEye.value.set(cameraPosition.x, cameraPosition.z);
     this.hemi.intensity = this.hemiBase * this.hemiScale + this.flash * 2.4;
   }
 }

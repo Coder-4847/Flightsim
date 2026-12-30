@@ -107,6 +107,7 @@ export class AircraftView {
       for (const r of rig.rudders) r.pivot.quaternion.setFromAxisAngle(r.axis, -surf.rudder);
       for (const f of rig.flaps) f.pivot.quaternion.setFromAxisAngle(f.axis, surf.flap * DEG);
       for (const s of rig.speedbrakes) s.pivot.quaternion.setFromAxisAngle(s.axis, s.angle * surf.speedbrake);
+      if (rig.vectors) { const pitch = model.special.on.vector ? clamp(-surf.elevator * 0.9, -0.35, 0.35) : 0; for (const v of rig.vectors) v(pitch); }
       for (const morph of rig.morphs) morph(model.special, { model, dt, time });
       this.#animateGear(rig, model);
       this.#animatePropulsion(rig, model, dt, time);
@@ -170,6 +171,12 @@ export class AircraftView {
       const spec = model.spec.engines.spec;
       const omega = (0.15 + 0.85 * spool) * (spec.type === 'piston' ? 251 : 180);
       // Slow-motion blades at idle, then a blur disc once the rotation would alias.
+      if (rig.slowProps) { // big rotors turn slowly enough to see the blades, and turn against each other
+        prop.userData.disc.material.opacity = smoothstep(0.3, 0.8, spool) * 0.22;
+        prop.userData.blades.forEach((b) => { b.visible = true; });
+        prop.rotation.x = (prop.rotation.x + (i ? -1 : 1) * Math.min(spool * 26, 17) * dt) % (Math.PI * 2);
+        return;
+      }
       const blur = smoothstep(0.18, 0.5, spool);
       prop.userData.disc.material.opacity = blur * 0.32;
       prop.userData.blades.forEach((b) => { b.visible = blur < 0.85; });
@@ -183,9 +190,13 @@ export class AircraftView {
     });
     rig.burners.forEach((b, i) => {
       const e = engines[Math.min(i, engines.length - 1)];
-      b.group.visible = e.afterburner > 0.02;
-      b.group.scale.set(0.3 + e.afterburner * 0.95, 1, 1);
-      b.tick(time, e.afterburner);
+      const type = model.spec.engines.spec.type;
+      // Rockets and ram engines burn whenever they push; a jet shows fire with the afterburner only.
+      const ram = type === 'combined' && model.special.mode !== 'TURB';
+      const k = (type === 'rocket' || ram) && !model.crashed ? (e.thrust > 50 && (model.special.pos.cowl ?? 1) > 0.5 ? clamp(0.35 + e.spool * 0.65, 0, 1) : 0) : e.afterburner;
+      b.group.visible = k > 0.02;
+      b.group.scale.set(0.3 + k * 0.95, 1, 1);
+      b.tick(time, k);
     });
   }
 

@@ -17,6 +17,13 @@ export function createAutopilotPanel(hud) {
   const navBtn = button('NAV', { onClick: () => mode('lat', 'NAV'), tooltip: 'Track to the selected airport' });
   const altBtn = button('ALT', { onClick: () => mode('vert', 'ALT'), tooltip: 'Hold or capture the selected altitude' });
   const vsBtn = button('V/S', { onClick: () => mode('vert', 'VS'), tooltip: 'Climb or descend at the selected rate to the altitude' });
+  const flcBtn = button('FLC', { onClick: () => mode('vert', 'FLC'), tooltip: 'Climb or descend to the altitude at the selected speed' });
+  const machBtn = button('MACH', { onClick: () => { const a = ap(); a.mach = a.mach ? null : Math.round(hud.model.telemetry.mach * 20) / 20; if (a.mach) a.at = true; refresh(); }, tooltip: 'Hold a Mach number instead of a speed in knots' });
+  const autolandBtn = button('AUTOLAND', { onClick: () => { ap().autoland = !ap().autoland; refresh(); }, tooltip: 'On: approaches continue to touchdown and a full stop. Off: you land from 200 ft' });
+  const toBtn = button('AUTO TAKE-OFF', { onClick: () => hud.controls.autoTakeoff(), tooltip: 'Take off by itself from the runway you stand on' });
+  const landBtn = button('AUTO LAND', { onClick: () => hud.controls.autoLand(), tooltip: 'Fly to the airport chosen here (or the nearest) and land' });
+  const gaBtn = button('GO AROUND', { onClick: () => hud.controls.goAround(), tooltip: 'Break off the landing and climb away (Backspace)' });
+  const levelBtn = button('LEVEL', { onClick: () => hud.controls.levelOff(), tooltip: 'Wings level, hold this height (End)' });
   const row = (label, ...kids) => h('div.ap-row', h('span.ap-label', label), ...kids);
 
   const vals = { hdg: h('span.ap-val'), alt: h('span.ap-val'), vs: h('span.ap-val'), ias: h('span.ap-val') };
@@ -29,23 +36,25 @@ export function createAutopilotPanel(hud) {
 
   panel.body.append(
     h('div.ap-top', master, thrBtn, apprBtn, status),
+    h('div.ap-row', toBtn, landBtn, gaBtn, levelBtn),
     row('Heading', ...adjusters('hdg', 10, 1)),
     row('Altitude', ...adjusters('alt', 1000, 100)),
     row('V/S', ...adjusters('vs', 500, 100)),
     row('Speed', ...adjusters('ias', 10, 5)),
     row('Lateral', hdgBtn, navBtn, airportSel),
-    row('Vertical', altBtn, vsBtn),
+    row('Vertical', altBtn, vsBtn, flcBtn, machBtn, autolandBtn),
     h('div.ap-sep'),
     row('Time', h('div.ap-times', ...timeBtns)),
     timeNote,
   );
 
   const ap = () => hud.controls.autopilot;
-  const STEP = { hdg: [0, 360], alt: [0, 45000], vs: [-4000, 4000], ias: [40, 700] };
+  const range = (key) => ({ hdg: [0, 360], alt: [0, hud.model?.spec.ceiling ?? 45000], vs: [-6000, 6000], ias: [40, hud.model?.spec.limits.vne ?? 700] }[key]);
   function adjust(key, d) {
     const a = ap();
     if (key === 'hdg') a.hdg = ((a.hdg + d) % 360 + 360) % 360;
-    else a[key] = Math.min(STEP[key][1], Math.max(STEP[key][0], a[key] + d));
+    else if (key === 'ias' && a.mach) a.mach = Math.min(12, Math.max(0.3, Math.round((a.mach + (Math.abs(d) >= 10 ? 0.1 : 0.05) * Math.sign(d)) * 100) / 100));
+    else { const [lo, hi] = range(key); a[key] = Math.min(hi, Math.max(lo, a[key] + d)); }
     if (key === 'hdg' && a.lat === 'NAV') a.lat = 'HDG';
     if (key === 'vs' && a.on && a.vert !== 'GS') a.vert = 'VS';
     refresh();
@@ -62,6 +71,8 @@ export function createAutopilotPanel(hud) {
     } else if (value === 'VS') {
       a.vert = 'VS';
       if (Math.abs(a.vs) < 100) a.vs = a.alt > tel.altitudeFt ? 1000 : -1000;
+    } else if (value === 'FLC') {
+      a.vert = 'FLC'; a.at = true;
     } else {
       a.vert = 'ALT';
     }
@@ -70,6 +81,7 @@ export function createAutopilotPanel(hud) {
   function pickAirport() {
     const ap_ = hud.model?.nav.airports.find((x) => x.code === airportSel.value);
     const a = ap();
+    hud.controls.landAt = ap_ ?? null; // AUTO LAND goes there too
     if (!ap_) { a.nav = null; if (a.lat === 'NAV') a.lat = 'HDG'; return; }
     a.nav = { x: ap_.x, z: ap_.z, name: ap_.name ?? ap_.code };
     if (a.on) { a.lat = 'NAV'; hud.toast(`Direct to ${ap_.code}`); } else hud.toast(`${ap_.code} selected: engage the autopilot (\\)`);
@@ -101,7 +113,7 @@ export function createAutopilotPanel(hud) {
     vals.hdg.textContent = `${pad3(a.hdg)}°`;
     vals.alt.textContent = `${Math.round(a.alt)} ft`;
     vals.vs.textContent = `${a.vs > 0 ? '+' : ''}${Math.round(a.vs)}`;
-    vals.ias.textContent = `${Math.round(a.ias)} kt`;
+    vals.ias.textContent = a.mach ? `M ${a.mach.toFixed(2)}` : `${Math.round(a.ias)} kt`;
     master.classList.toggle('on', a.on);
     thrBtn.classList.toggle('on', a.at);
     apprBtn.classList.toggle('on', a.on && (a.appr || a.lat === 'LOC'));
@@ -109,6 +121,11 @@ export function createAutopilotPanel(hud) {
     navBtn.classList.toggle('on', a.on && a.lat === 'NAV');
     altBtn.classList.toggle('on', a.on && a.vert === 'ALT');
     vsBtn.classList.toggle('on', a.on && a.vert === 'VS');
+    flcBtn.classList.toggle('on', a.on && a.vert === 'FLC');
+    machBtn.classList.toggle('on', !!a.mach);
+    autolandBtn.classList.toggle('on', a.autoland);
+    toBtn.classList.toggle('on', a.auto === 'takeoff');
+    landBtn.classList.toggle('on', a.auto === 'land');
     status.textContent = a.on ? `AP ${a.status}` : 'AP OFF';
     status.classList.toggle('live', a.on);
     const t = hud.controls.time;

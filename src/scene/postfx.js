@@ -188,7 +188,7 @@ void main() {
 }`;
 const FINAL_FRAG = `precision highp float; in vec2 vUv; flat in float vSun; out vec4 o;
 uniform sampler2D uSrc; uniform sampler2D uBloom; uniform float uBloomAmt; uniform float uAspect; uniform float uTime; uniform vec2 uSunUv; uniform vec3 uSunCol;
-uniform float uExposure; uniform vec4 uGrade; uniform vec3 uTint; uniform float uVignette; uniform float uGrain; uniform float uFringe;
+uniform float uExposure; uniform vec4 uGrade; uniform vec3 uTint; uniform float uVignette; uniform float uGrain; uniform float uFringe; uniform float uNvg;
 uniform vec4 uHaze[2]; uniform vec4 uHazeDir[2];
 float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
@@ -226,12 +226,14 @@ void main() {
   c += flare();
   vec2 vv = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0);
   c *= 1.0 - uVignette * smoothstep(0.25, 0.95, length(vv));
+  if (uNvg > 0.5) c = vec3(dot(c, vec3(0.45, 0.45, 0.1))); // the tube only sees brightness
   c = aces(c * uTint);
   // Grade in display space: contrast, saturation, shadow lift.
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   c = mix(vec3(0.5), c, uGrade.x); float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(y), c, uGrade.y) + uGrade.z * (1.0 - y);
   float g = h2(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
+  if (uNvg > 0.5) { float l = c.g + g * 0.16; l *= 0.94 + 0.06 * sin(gl_FragCoord.y * 1.6); c = vec3(0.16, 1.0, 0.34) * l + vec3(0.6, 0.0, 0.45) * smoothstep(0.75, 1.0, l); c *= 1.0 - 0.75 * smoothstep(0.5, 0.95, length(vv)); }
   c += g * (uGrain * 0.07 + 1.0 / 255.0);
   o = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
@@ -442,7 +444,7 @@ export class PostPipeline {
     const f = this.#mat('final', FINAL_FRAG, {
       uSrc: { value: null }, uBloom: { value: null }, uBloomAmt: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 }, uSunUv: { value: new THREE.Vector2() }, uSunCol: { value: atmosphere.uniforms.uAtmoSunCol.value },
       uClouds: { value: null }, uHasClouds: { value: 0 }, uFlare: { value: 0 }, uExposure: { value: 1 }, uGrade: { value: new THREE.Vector4() }, uTint: { value: new THREE.Vector3() },
-      uVignette: { value: 0 }, uGrain: { value: 0 }, uFringe: { value: 0 }, uHaze: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uHazeDir: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+      uVignette: { value: 0 }, uGrain: { value: 0 }, uFringe: { value: 0 }, uNvg: { value: 0 }, uHaze: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uHazeDir: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     }, null, { vertexShader: FINAL_VERT });
     const u = this.#bind(f, camera);
     const look = LOOKS[o.look] ?? LOOKS.natural;
@@ -451,6 +453,8 @@ export class PostPipeline {
     // The eye opens up as the sun gets low.
     const low = THREE.MathUtils.smoothstep(env.sunDir.y, -0.12, 0.05) * (1 - THREE.MathUtils.smoothstep(env.sunDir.y, 0.08, 0.35));
     u.uExposure.value = 0.95 * o.brightness * (1 + 0.45 * low + 0.35 * env.night); u.uGrade.value.set(...look.grade, 0); u.uTint.value.set(...look.tint);
+    u.uNvg.value = this.nvg ? 1 : 0;
+    if (this.nvg) u.uExposure.value *= 1 + 7 * env.night;
     u.uVignette.value = o.vignette; u.uGrain.value = o.grain; u.uFringe.value = o.fringe * 0.012;
     for (let i = 0; i < 2; i++) this.#haze(u, i, camera);
     this.#draw(f, this.ldr);

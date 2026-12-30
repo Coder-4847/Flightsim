@@ -155,6 +155,20 @@ function turbofanVoice(audio, out, { afterburner = false, big = false } = {}) {
   };
 }
 
+/** Rockets and ram engines: no spinning parts, just a tearing roar that fades with the air outside. */
+function rocketVoice(audio, out) {
+  const ctx = audio.ctx;
+  const make = (kind, freq) => { const src = audio.noise(kind); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq; const g = ctx.createGain(); g.gain.value = 0; src.connect(f).connect(g).connect(out); return { src, f, g }; };
+  const low = make('brown', 130); const high = make('white', 2200);
+  return {
+    update(n) {
+      const t = ctx.currentTime;
+      low.g.gain.setTargetAtTime(n * 1.5, t, 0.08); high.g.gain.setTargetAtTime(n * 0.6, t, 0.08); high.f.frequency.setTargetAtTime(700 + 2300 * n, t, 0.1);
+    },
+    stop() { low.src.stop(); high.src.stop(); },
+  };
+}
+
 export class EngineSound {
   constructor(audio) {
     this.audio = audio;
@@ -181,10 +195,12 @@ export class EngineSound {
     const type = model.spec.engines.spec.type;
     const big = model.spec.mass.ref > 100000;
     this.voices = model.engines.map(() => {
+      if (type === 'rocket' || model.spec.engines.spec.turbine === false) return rocketVoice(audio, engineMix);
       if (type === 'piston') return pistonVoice(audio, engineMix);
       if (type === 'turboprop') return turbopropVoice(audio, engineMix);
       return turbofanVoice(audio, engineMix, { afterburner: !!model.spec.engines.spec.afterburner, big });
     });
+    this.ram = type === 'combined' || model.special.boost ? rocketVoice(audio, engineMix) : null; // ramjet, scramjet or booster
     // Airflow.
     this.wind = audio.noise('white');
     this.windBp = ctx.createBiquadFilter();
@@ -224,6 +240,7 @@ export class EngineSound {
   #teardown() {
     for (const v of this.voices) v.stop();
     this.voices = [];
+    this.ram?.stop(); this.ram = null;
     for (const n of [this.wind, this.roll, this.buffet, this.servo]) { try { n?.stop(); } catch { /* already stopped */ } }
     try { this.cabinFilter?.disconnect(); } catch { /* ignore */ }
     this.built = false;
@@ -257,8 +274,15 @@ export class EngineSound {
     model.engines.forEach((e, i) => {
       const g = e.gauges;
       const dead = model.crashed || e.failed;
-      this.voices[i].update(dead ? 0 : g.n1 / 100, g.rpm, e.throttle ?? tel.throttle?.[i] ?? 0, g.afterburner ?? 0);
+      const type = model.spec.engines.spec.type;
+      const pure = type === 'rocket' || model.spec.engines.spec.turbine === false;
+      const level = dead ? 0 : pure ? (e.thrust > 50 ? 0.4 + 0.6 * e.spool : 0) : type === 'combined' && model.special.mode !== 'TURB' ? 0.25 : g.n1 / 100;
+      this.voices[i].update(level, g.rpm, e.throttle ?? tel.throttle?.[i] ?? 0, g.afterburner ?? 0);
     });
+    const sp = model.special;
+    this.ram?.update(model.crashed ? 0 : sp.boost?.burning ? 1 : model.spec.engines.spec.turbine !== false && sp.mode !== 'TURB' ? Math.max(...model.engines.map((e) => (e.thrust > 50 ? e.spool : 0))) : 0);
+    // Passing the speed of sound.
+    const sonic = tel.mach > 1; if (this.sonic === false && sonic && !cockpit) audio.special('boom'); this.sonic = sonic;
     // Cabin muffling.
     if (cockpit !== this.cabin) {
       this.cabin = cockpit;
@@ -271,7 +295,7 @@ export class EngineSound {
     this.windGain.gain.setTargetAtTime(model.crashed ? 0 : 0.7 * s ** 1.7 * drag * (cockpit ? 0.55 : 1), t, 0.12);
     // Tyres.
     const gs = tel.groundSpeed * 0.514444;
-    this.rollLp.frequency.setTargetAtTime(110 + gs * 9, t, 0.1);
+    this.rollLp.frequency.setTargetAtTime(Math.min(1400, 110 + gs * 9), t, 0.1);
     this.rollGain.gain.setTargetAtTime(tel.onGround && !model.crashed ? clamp01(gs / 45) * 0.9 : 0, t, 0.08);
     // Buffet and servos.
     this.buffetGain.gain.setTargetAtTime(tel.stalled && !tel.onGround ? 0.8 : tel.stallWarning ? 0.2 : 0, t, 0.1);

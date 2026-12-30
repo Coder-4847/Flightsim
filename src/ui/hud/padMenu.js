@@ -1,4 +1,5 @@
 import { h } from '../dom.js';
+import { FEATURES } from '../../flight/special.js';
 
 // Controller menu: replaces the mouse on the HUD. Opened with the controller's Back button; the
 // D-pad moves, A selects, B backs out. While it is open the buttons do not reach the aircraft.
@@ -17,6 +18,7 @@ export function createPadMenu(hud, input) {
     const items = [];
     const atc = hud.atc;
     if (atc?.enabled && hud.systems.atc) items.push({ label: 'Radio (ATC)', sub: () => radioItems() });
+    if (hud.model?.special.ids.length) items.push({ label: 'Aircraft systems', sub: () => featureItems() });
     items.push({ label: 'Gear', run: () => hud.controls.perform('gear') });
     items.push({ label: 'Flaps +', run: () => hud.controls.perform('flaps_down') });
     items.push({ label: 'Flaps −', run: () => hud.controls.perform('flaps_up') });
@@ -27,6 +29,9 @@ export function createPadMenu(hud, input) {
     if (hud.systems.perEngine) items.push({ label: 'Select engine', run: () => hud.controls.perform('engine_cycle') });
     items.push({ label: 'Autopilot and time', sub: () => [
       { label: 'Autopilot on / off', run: () => hud.controls.perform('autopilot_toggle') },
+      { label: 'Automatic take-off / landing', run: () => hud.controls.perform('ap_auto') },
+      { label: 'Go around', run: () => hud.controls.perform('ap_go_around') },
+      { label: 'Level off', run: () => hud.controls.perform('ap_level') },
       { label: 'Autothrottle', run: () => hud.controls.perform('autothrottle_toggle') },
       { label: 'Faster time', run: () => hud.controls.perform('time_faster'), keep: true },
       { label: 'Slower time', run: () => hud.controls.perform('time_slower'), keep: true },
@@ -48,6 +53,17 @@ export function createPadMenu(hud, input) {
     const items = atc.menu.map((it) => ({ label: it.label + (it.children ? ' …' : ''), run: () => { atc.request(it.id, it.arg); }, keep: !!it.children, rebuild: true }));
     if (atc.inSubmenu) items.push({ label: 'Back', run: () => atc.back(), keep: true, rebuild: true });
     return items;
+  }
+
+  /** The special switches of this aircraft; levers move in steps of a quarter. */
+  function featureItems() {
+    const sp = hud.model.special;
+    return sp.ids.flatMap((id) => {
+      const f = FEATURES[id];
+      if (f.kind === 'lever') return [0.25, -0.25].map((d) => ({ label: `${f.label} ${d > 0 ? '+' : '−'}  (${f.show(sp.val[id])})`, run: () => hud.controls.feature(id, Math.min(1, Math.max(0, sp.val[id] + d))), keep: true }));
+      const state = f.kind === 'select' ? `: ${f.options[sp.sel[id]][0]}` : f.kind === 'toggle' ? `: ${sp.on[id] ? 'ON' : 'OFF'}` : '';
+      return [{ label: `${f.label}${state}`, run: () => hud.controls.feature(id), keep: true }];
+    });
   }
 
   function systemItems() {

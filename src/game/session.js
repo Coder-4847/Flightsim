@@ -215,6 +215,7 @@ export class FlightSession {
     this.model.world.wind(this.view.root.position, this.model.time, this.windAtCamera);
     const ts = this.paused ? 1 : this.controls.time.scale;
     if (!this.paused) for (let i = 0; i < ts; i++) this.atc?.update(Math.min(frameDt, 0.25));
+    this.flightScene.setNightVision(!!this.model.special.on.nvg && !this.model.crashed);
     this.fx?.update(Math.min(dt, 0.1) * ts, this.model, this.flightScene.env, this.windAtCamera, this.fxEvents);
     this.flightScene.update(dt * ts, this.flightScene.camera.position, this.windAtCamera, this.model.vel);
     this.#lens();
@@ -254,6 +255,7 @@ export class FlightSession {
     this.crashFx = null;
     this.fx?.dispose();
     this.fx = null;
+    this.flightScene.setNightVision(false);
     if (!this.view) return;
     this.flightScene.scene.remove(this.view.root);
     disposeObject(this.view.root);

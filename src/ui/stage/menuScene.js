@@ -38,7 +38,7 @@ const SKY_FRAG = /* glsl */`
     gl_FragColor = vec4(col, 1.0);
   }`;
 
-const HERO_ORDER = ['hornet', 'cessna172', 'kingair', 'heavyfighter', 'turboprop72', 'fighter', 'caravan', 'trainer', 'narrowbody', 'citation', 'jumbo', 'bizjet', 'regional', 'widebody'];
+const HERO_ORDER = ['nightfall', 'raptor', 'concorde', 'blackbird', 'tomcat', 'lightning', 'spirit', 'osprey', 'hornet', 'cessna172', 'kingair', 'heavyfighter', 'turboprop72', 'fighter', 'caravan', 'trainer', 'narrowbody', 'citation', 'jumbo', 'bizjet', 'regional', 'widebody'];
 
 export function createMenuScene({ renderer, reduceMotion }) {
   const scene = new THREE.Scene();

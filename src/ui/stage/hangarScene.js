@@ -17,7 +17,7 @@ import { bayDecal, floorTexture, glowTexture, windowWallTexture } from './textur
 
 const GAP = 22;
 const WINDOW = 2; // models kept on each side of the selected one
-const CLASS_TINT = { 'Light prop': '#7ee0a8', Turboprop: '#7ee0a8', 'Jet trainer': '#ffcf6b', 'Business jet': '#8fb6ff', Airliner: '#3cc0ff', Fighter: '#ff7a8a' };
+const CLASS_TINT = { 'Light prop': '#7ee0a8', Turboprop: '#7ee0a8', 'Jet trainer': '#ffcf6b', 'Business jet': '#8fb6ff', Airliner: '#3cc0ff', Fighter: '#ff7a8a', Tiltrotor: '#ffcf6b', Military: '#ff9a5a', Experimental: '#c58bff', Spacecraft: '#f4f7ff' };
 
 export function createHangarScene({ renderer, reduceMotion, liveryFor, quality = () => 'high' }) {
   const scene = new THREE.Scene();

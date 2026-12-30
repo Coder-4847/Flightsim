@@ -31,8 +31,8 @@ export class SkyEnvironment {
             vec3 d = normalize(vDir);
             vec3 col = atmoReflect(vec3(d.x, max(d.y, 0.0), d.z)); // sky map with the current clouds
             // Ground: lit by the sun in proportion to how much sky and sun there is.
-            float lit = max(uAtmoSunDir.y, 0.0) * 0.8 * (1.0 - uOvercast * 0.7) + 0.08;
-            vec3 gcol = uGround * (lit * (0.55 + 0.45 * max(dot(d.xz, uAtmoSunDir.xz) * 0.5 + 0.5, 0.0)) + 0.06 * col);
+            float lit = max(uAtmoSunDir.y, 0.0) * 1.5 * (1.0 - uOvercast * 0.7) + 0.08;
+            vec3 gcol = uGround * (lit * (0.55 + 0.45 * max(dot(d.xz, uAtmoSunDir.xz) * 0.5 + 0.5, 0.0)) + 0.05 * col) + 0.13 * col * lit;
             float g = smoothstep(0.02, -0.12, d.y);
             gl_FragColor = vec4(mix(col, gcol, g), 1.0);
           }`,

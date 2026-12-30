@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAP_HALF } from './maps.js';
-import { applyAtmosphere } from '../scene/atmosphere.js';
+import { FAR_GLSL, applyAtmosphere } from '../scene/atmosphere.js';
 import { FIELD_GLSL } from './fields.js';
 import { getNoiseTexture } from './noiseTexture.js';
 import { LAYERS } from './groundTextures.js';
@@ -512,6 +512,13 @@ const FRAGMENT_COLOR = /* glsl */ `
 #include <color_fragment>
   vec3 tN0 = normalize(vWN);
   terrainSurface(vWPos, tN0);
+  // Outside the map the ground turns into the same far country the sky dome draws beyond the last tile.
+  float farK = uBiome == 3 ? 0.0 : smoothstep(0.97, 1.07, (max(abs(vWPos.x), abs(vWPos.z)) + (farN(vWPos.xz / 900.0) - 0.5) * 2600.0) / uMapHalf);
+  if (farK > 0.0) {
+    vec4 fl = farLand(vWPos.xz, 1.0);
+    gCol = mix(gCol, mix(fl.rgb * (0.85 + 0.3 * farN(vWPos.xz / 260.0)), vec3(0.02, 0.05, 0.08), fl.w), farK);
+    gRough = mix(gRough, mix(0.95, 0.25, fl.w), farK); gBump *= 1.0 - farK * fl.w; gScanSlope *= 1.0 - farK; gScanCliff *= 1.0 - farK; gEmit *= 1.0 - farK;
+  }
   diffuseColor.rgb = gCol;
   // Bump lighting from the noise gradients, faded out with distance.
   float tPix = max(max(fwidth(vWPos.x), fwidth(vWPos.z)), 0.02);
@@ -563,7 +570,7 @@ export function createTerrainMaterial(zones, biome, snowLine = 99999) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HELPERS}\nvec3 tNW;`)
+      .replace('#include <common>', `#include <common>\n${FAR_GLSL}\n${HELPERS}\nvec3 tNW;`)
       .replace('#include <color_fragment>', FRAGMENT_COLOR)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(tNW, 0.0)).xyz);')

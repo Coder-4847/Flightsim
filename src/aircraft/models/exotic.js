@@ -169,9 +169,9 @@ const buildShuttle = buildCraft({
     const doors = [];
     for (const s of [1, -1]) {
       const f = (a) => (s > 0 ? a : 180 - a);
-      doors.push(hatch(ctx, rad([[-11.5, f(20)], [10.8, f(20)], [10.8, f(90)], [-11.5, f(90)]]), { hinge: [[-11.5, f(20) * DEG], [10.8, f(20) * DEG]], open: s * 2.45, mat: 'plain', inner: 'metal', well: 'intake', lift: 0.025 }));
+      doors.push(hatch(ctx, rad([[-11.5, f(20)], [10.8, f(20)], [10.8, f(90)], [-11.5, f(90)]]), { hinge: [[-11.5, f(20) * DEG], [10.8, f(20) * DEG]], open: s * 2.45, mat: 'plain', inner: 'metal', well: 'intake', lift: 0.045 }));
     }
-    const cargo = part(ctx, [0, 1.7, 0], (p) => {
+    const cargo = part(ctx, [0, 2.0, 0], (p) => {
       p.add('metal', cylX(1.05, 1.05, 6, 20), T(-3, 0, 0)); p.add('chrome', cylX(0.6, 0.35, 2.4, 16), T(3.6, 0.1, 0));
       p.add('chrome', tubeBetween(vec(-8, 0.9, -1.7), vec(8, 0.9, -1.7), 0.12, 0.12, 8)); p.add('trim', sphereG(0.24), T(8, 0.9, -1.7));
     });
@@ -287,10 +287,10 @@ const buildX43 = buildCraft({
       for (const a of [Math.PI / 2 + 0.6, -Math.PI / 2 - 0.6, -Math.PI / 2 + Math.PI]) void a;
       for (const r of [0.55, Math.PI - 0.55, -Math.PI / 2]) p.add('radome', wingSurface([seg(0.55, -9.9, 1.6, 0, 0.05), seg(1.6, -10.7, 0.8, 0, 0.05)], 0.55, 1.6, { detail: 1, tipRound: 0.02, map: () => [0, 0] }), T(0, 0, 0, -r, 0, 0));
     });
-    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.75, 14, 20, 1, true).rotateZ(Math.PI / 2).translate(-19.4, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    stack.add(plume);
+    const plume = burnerFlame(0.52, 16, 'rocket'); plume.group.position.x = -12.4;
+    stack.add(plume.group);
     rig.morphs.push((sp, st) => {
-      stack.visible = sp.boost?.attached !== false; plume.visible = !!sp.boost?.burning; plume.scale.set(1, 1 + 0.12 * Math.sin(st.time * 60), 1);
+      stack.visible = sp.boost?.attached !== false; plume.group.visible = !!sp.boost?.burning; plume.tick(st.time, 1);
     });
     rig.spots.booster = stack;
     heatShell(ctx, [bodyPatch(body, rad([[0.6, -80], [1.72, -80], [1.72, 260], [0.6, 260]]), { lift: 0.012, nv: 24 })]);

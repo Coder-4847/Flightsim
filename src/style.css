@@ -971,6 +971,11 @@ body.touch-ui .flight-hud .hud-toolbar, body.touch-ui .flight-hud .flight-hint, 
 .tc-sheet-card header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: #d9c9a6; letter-spacing: 0.18em; text-transform: uppercase; font-size: 13px; position: sticky; top: -14px; padding: 10px 0; background: #171614; }
 .tc-sheet-card h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .tc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.tc-strip { position: absolute; top: calc(env(safe-area-inset-top) + var(--u) * 11.5); right: calc(env(safe-area-inset-right) + var(--u) * 3); display: flex; gap: calc(var(--u) * 1.2); align-items: center; }
+.tc-btn.guard { border-color: #b5402c; color: #ffb3a3; }
+.tc-lever { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: #ece6d9; background: rgba(24, 22, 20, 0.9); border: 1px solid #060605; border-radius: 8px; padding: 0 8px; min-height: 36px; }
+.tc-lever input { width: 90px; accent-color: var(--accent); touch-action: none; }
+.tc-lever b { min-width: 30px; color: var(--accent); }
 .tc-btn.sheet { height: 44px; font-size: 13px; min-width: 0; padding: 0 8px; }
 .tc-sheet .tc-btn.top { height: 40px; font-size: 12px; }
 /* swapped sides: yoke on the left, throttle and rudder on the right */

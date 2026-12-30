@@ -89,6 +89,7 @@ export class FlightScene {
       this.#loadGround(map.cfg.biome),
     ]);
     this.skyEnv.setBiome(map.cfg.biome);
+    this.env.setBiome(map.cfg.biome);
     this.zoneTextures = texture;
     this.terrainMaterial = createTerrainMaterial(texture, map.cfg.biome, map.cfg.snowLine);
     setGroundScans(this.terrainMaterial, this.groundSet);
@@ -212,6 +213,13 @@ export class FlightScene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Night-vision picture on or off. */
+  setNightVision(on) {
+    if (this.nvg === on) return;
+    this.nvg = on; this.post.nvg = on;
+    this.canvas.style.filter = on && !this.postOn ? 'grayscale(1) brightness(3.4) sepia(1) hue-rotate(62deg) saturate(3)' : '';
   }
 
   /** Physics world for the loaded map. */

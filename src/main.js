@@ -64,6 +64,7 @@ function boot() {
   const state = new StateMachine(GameState.MENU);
   const flightScene = new FlightScene(canvas);
   const session = new FlightSession(flightScene, input, settings);
+  session.onSpecial = (e) => audio.special(e);
   const saves = new SaveManager();
   const runner = new ModeRunner({ session, saves, settings });
   const adaptive = new AdaptiveQuality(flightScene);

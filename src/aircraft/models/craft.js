@@ -37,7 +37,7 @@ export function hatch(ctx, corners, { hinge, open, mat = 'skinPlain', inner = 'd
   const [a, b] = hinge.map(([x, ang]) => body.at(x, ang, lift).p);
   const pivot = new THREE.Object3D();
   pivot.position.copy(a);
-  const opt = { lift, p: 24, nu: 12, nv: 8 };
+  const opt = { lift, p: 24, nu: 12, nv: 24 };
   for (const [m, l] of [[mat, lift], [inner, lift - 0.006]]) {
     const g = bodyPatch(body, corners, { ...opt, lift: l });
     if (m === inner) { const ia = g.index?.array; if (ia) for (let i = 0; i < ia.length; i += 3) { const t = ia[i + 1]; ia[i + 1] = ia[i + 2]; ia[i + 2] = t; } }
@@ -46,7 +46,7 @@ export function hatch(ctx, corners, { hinge, open, mat = 'skinPlain', inner = 'd
     pivot.add(new THREE.Mesh(g, m === 'skinPlain' ? ensurePlain(mats, ctx.spec) : mats[m]));
   }
   root.add(pivot);
-  if (well) ctx.fixed.add(well, bodyPatch(body, wellCorners ?? corners, { ...opt, lift: 0.006 }));
+  if (well) ctx.fixed.add(well, bodyPatch(body, wellCorners ?? corners, { ...opt, lift: Math.min(0.02, lift * 0.45) }));
   const axis = b.clone().sub(a).normalize();
   const set = (k) => pivot.quaternion.setFromAxisAngle(axis, k * open);
   void rig;

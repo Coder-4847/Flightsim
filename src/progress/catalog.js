@@ -35,6 +35,17 @@ export const ECONOMY = {
   jumbo: { price: 1200000, role: 'pax', pax: 410, rate: 154, paxRate: 0.41, landing: 8800, repair: 6000 },
   fighter: { price: 300000, role: 'none', rate: 140, landing: 2900, repair: 2800 },
   hornet: { price: 520000, role: 'none', rate: 160, landing: 4100, repair: 3400 },
+  tomcat: { price: 620000, role: 'none', rate: 185, landing: 4700, repair: 3900 },
+  osprey: { price: 480000, role: 'cargo', cargoKg: 4500, rate: 105, cargoRate: 0.031, landing: 4600, repair: 3400 },
+  lightning: { price: 850000, role: 'none', rate: 215, landing: 5400, repair: 4600 },
+  raptor: { price: 950000, role: 'none', rate: 230, landing: 5800, repair: 4900 },
+  concorde: { price: 1500000, role: 'pax', pax: 100, rate: 170, paxRate: 2.0, landing: 9400, repair: 6500 },
+  spirit: { price: 1700000, role: 'none', rate: 290, landing: 9000, repair: 7000 },
+  blackbird: { price: 1900000, role: 'none', rate: 310, landing: 9600, repair: 7200 },
+  x43: { price: 1300000, role: 'none', rate: 260, landing: 8200, repair: 5200 },
+  x15: { price: 1600000, role: 'none', rate: 280, landing: 9000, repair: 6200 },
+  shuttle: { price: 2500000, role: 'none', rate: 340, landing: 12500, repair: 9000 },
+  nightfall: { price: 3000000, role: 'none', rate: 360, landing: 12000, repair: 9500 },
   heavyfighter: { price: 700000, role: 'none', rate: 200, landing: 5000, repair: 4200 },
 };
 
@@ -58,7 +69,7 @@ export const MILITARY_PAINTS = [
 
 export const FACTORY = { id: 'factory', name: 'Factory', price: 0 };
 
-const isMilitary = (spec) => spec.class === 'Fighter' || spec.class === 'Jet trainer';
+const isMilitary = (spec) => ['Fighter', 'Jet trainer', 'Military', 'Tiltrotor', 'Experimental', 'Spacecraft'].includes(spec.class);
 const roundTo = (v, step) => Math.round(v / step) * step;
 
 /** Paint schemes for one aircraft, factory first. */

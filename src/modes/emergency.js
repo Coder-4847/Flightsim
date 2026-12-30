@@ -14,17 +14,18 @@ const FT = 0.3048;
 
 export const POOLS = {
   1: ['cessna172', 'caravan', 'kingair', 'trainer'],
-  2: ['turboprop72', 'citation', 'bizjet', 'regional', 'fighter'],
-  3: ['narrowbody', 'widebody', 'jumbo', 'hornet', 'heavyfighter'],
+  2: ['turboprop72', 'citation', 'bizjet', 'regional', 'fighter', 'osprey', 'tomcat'],
+  3: ['narrowbody', 'widebody', 'jumbo', 'hornet', 'heavyfighter', 'concorde', 'raptor', 'lightning', 'spirit'],
 };
 /** Rough glide ratios (no thrust) used to place engine-out scenarios within reach of an airport. */
 const GLIDE = {
   cessna172: 9, caravan: 9, kingair: 11, trainer: 10, turboprop72: 11, citation: 12, bizjet: 13, regional: 13, fighter: 6.5,
   narrowbody: 15, widebody: 16, jumbo: 14, hornet: 6.5, heavyfighter: 6.5,
+  osprey: 6, tomcat: 7, concorde: 7, raptor: 6.5, lightning: 6, spirit: 15,
 };
 /** Typical cruising height above the airport (feet) by rough class. */
 const ALT_RANGE = {
-  'Light prop': [3500, 7500], Turboprop: [4000, 9000], 'Jet trainer': [6000, 14000], 'Business jet': [8000, 22000], Airliner: [9000, 24000], Fighter: [7000, 18000],
+  'Light prop': [3500, 7500], Turboprop: [4000, 9000], 'Jet trainer': [6000, 14000], 'Business jet': [8000, 22000], Airliner: [9000, 24000], Fighter: [7000, 18000], Tiltrotor: [4000, 9000], Military: [9000, 22000],
 };
 const SKIES = [['clear', 4], ['scattered', 3], ['overcast', 2], ['rain', 1.5], ['fog', 0.5], ['snow', 0.5], ['storm', 0.4]];
 const WEATHERS = [['calm', 2], ['breeze', 3], ['crosswind', 1.5], ['gusty', 1]];

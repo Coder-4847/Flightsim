@@ -13,7 +13,6 @@ const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0);
-const UP = new THREE.Vector3(0, 1, 0);
 const BUDGET = { low: 500, medium: 1200, high: 2200, ultra: 3600 };
 
 const vert = `
@@ -32,7 +31,7 @@ void main() {
   float a = aSize.w + age * 0.25; float cs = cos(a), sn = sin(a);
   vec4 mv = viewMatrix * vec4(c, 1.0);
   mv.xy += mat2(cs, sn, -sn, cs) * position.xy * size;
-  float fade = smoothstep(0.0, 0.06, k) * pow(1.0 - k, 1.3);
+  float fade = smoothstep(0.0, min(0.06 * aVel.w, 0.05), age) * pow(1.0 - k, 1.3);
   float near = smoothstep(1.0, 9.0, -mv.z); // never fill the screen when flying through a puff
   float haze = exp(mv.z / 45000.0);
   vColor = vec4(aColor.rgb, aColor.a * fade * near * haze); vGlow = aSize.z;
@@ -96,6 +95,88 @@ class Puffs {
   }
 
   clear() { for (let i = 0; i < this.max; i++) this.a[0].array[i * 4 + 3] = -1e6; this.a[0].needsUpdate = true; this.last = -1e6; }
+}
+
+const ribVert = `
+attribute vec3 aTan; attribute vec4 aInfo;
+varying vec2 vUv; varying float vA; varying float vS;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main() {
+  vec3 side = normalize(cross(aTan, cameraPosition - position) + vec3(1e-6));
+  vec3 w = position + side * aInfo.x * aInfo.y;
+  vec4 mv = viewMatrix * vec4(w, 1.0);
+  vUv = vec2(aInfo.w, aInfo.x); vA = aInfo.z * exp(mv.z / 45000.0) * smoothstep(0.5, 6.0, -mv.z); vS = aInfo.y;
+  gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
+}`;
+const ribFrag = `
+uniform vec3 uLight; varying vec2 vUv; varying float vA; varying float vS;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main() {
+  #include <logdepthbuf_fragment>
+  float e = max(0.0, 1.0 - vUv.y * vUv.y); float s = max(vS, 0.4);
+  float puff = 0.55 + 0.45 * n(vec2(vUv.x / s * 0.55, vUv.y * 1.6 + 3.0)) + 0.3 * n(vec2(vUv.x / s * 1.7, vUv.y * 3.0)) - 0.15;
+  float a = vA * e * sqrt(e) * mix(1.0, puff, 0.85);
+  gl_FragColor = vec4(uLight * a, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** Continuous trails behind fixed points of the aircraft (contrails, wing-tip vapour, smoke), all in one mesh. */
+class Ribbons {
+  constructor(count, len, uLight) {
+    this.len = len; this.list = Array.from({ length: count }, () => ({ pts: [], used: 0 })); this.time = 0;
+    const v = count * len * 2; const idx = [];
+    for (let r = 0; r < count; r++) for (let i = 0; i < len - 1; i++) { const a = (r * len + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    const g = this.geo = new THREE.BufferGeometry();
+    for (const [name, n] of [['position', 3], ['aTan', 3], ['aInfo', 4]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(v * n), n).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.mat = new THREE.ShaderMaterial({ uniforms: { uLight }, vertexShader: ribVert, fragmentShader: ribFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false;
+  }
+
+  /** Extend trail `i` to world point p. alpha 0 leaves a gap; the trail lives `life` seconds, widening from w0 to w1. */
+  feed(i, p, alpha, life, w0, w1, speed) {
+    const r = this.list[i]; r.life = life; r.w0 = w0; r.w1 = w1;
+    const last = r.pts.at(-1); const gap = Math.max(1.5, (speed * life) / (this.len - 4));
+    if (!last && alpha < 0.01) return;
+    const jump = last && Math.hypot(last.x - p.x, last.y - p.y, last.z - p.z) > 2500;
+    if (jump) r.pts.length = 0;
+    const prev = r.pts.at(-2);
+    if (!last || jump || !prev || Math.hypot(prev.x - p.x, prev.y - p.y, prev.z - p.z) >= gap) {
+      const s = last && !jump ? last.s : 0; r.pts.push({ x: p.x, y: p.y, z: p.z, t: this.time, a: alpha, s });
+      if (r.pts.length > this.len) r.pts.shift();
+    }
+    const head = r.pts.at(-1); const q = r.pts.at(-2); head.x = p.x; head.y = p.y; head.z = p.z; head.t = this.time; head.a = alpha; if (q) head.s = q.s + Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+  }
+
+  step(dt, wind) {
+    this.time += dt;
+    const P = this.geo.attributes.position.array; const T = this.geo.attributes.aTan.array; const I = this.geo.attributes.aInfo.array; let any = false;
+    this.list.forEach((r, k) => {
+      while (r.pts.length && this.time - r.pts[0].t > r.life) r.pts.shift();
+      const base = k * this.len;
+      for (let i = 0; i < this.len; i++) {
+        const j = Math.min(i, r.pts.length - 1); const o = (base + i) * 2;
+        if (j < 0 || i > j) { const src = Math.max(0, j); const q = r.pts[src]; for (let s = 0; s < 2; s++) { const v = o + s; P[v * 3] = q?.x ?? 0; P[v * 3 + 1] = q?.y ?? 0; P[v * 3 + 2] = q?.z ?? 0; I[v * 4 + 1] = 0; I[v * 4 + 2] = 0; } continue; }
+        const q = r.pts[j]; const a = r.pts[Math.max(0, j - 1)]; const b = r.pts[Math.min(r.pts.length - 1, j + 1)];
+        if (j < r.pts.length - 1) { q.x += wind.x * dt; q.y += wind.y * dt; q.z += wind.z * dt; }
+        let tx = b.x - a.x; let ty = b.y - a.y; let tz = b.z - a.z; const l = Math.hypot(tx, ty, tz) || 1; tx /= l; ty /= l; tz /= l;
+        const age = clamp((this.time - q.t) / r.life, 0, 1); const w = r.w0 + (r.w1 - r.w0) * Math.sqrt(age); const al = q.a * (1 - age) ** 1.2 * Math.min(1, j / 3);
+        if (al > 0.004) any = true;
+        for (let s = 0; s < 2; s++) { const v = o + s; P[v * 3] = q.x; P[v * 3 + 1] = q.y; P[v * 3 + 2] = q.z; T[v * 3] = tx; T[v * 3 + 1] = ty; T[v * 3 + 2] = tz; I[v * 4] = s ? 1 : -1; I[v * 4 + 1] = w; I[v * 4 + 2] = al; I[v * 4 + 3] = q.s; }
+      }
+    });
+    this.mesh.visible = any;
+    if (any) for (const n of ['position', 'aTan', 'aInfo']) this.geo.attributes[n].needsUpdate = true;
+  }
+
+  clear() { for (const r of this.list) r.pts.length = 0; this.mesh.visible = false; }
 }
 
 /** A parachute canopy opening along -X (the drag direction), lines meeting at the origin. */
@@ -164,7 +245,8 @@ export class AircraftFx {
     this.k = (BUDGET[quality] ?? 1200) / 2200;
     this.puffs = new Puffs(BUDGET[quality] ?? 1200);
     this.group = new THREE.Group();
-    this.group.add(this.puffs.mesh);
+    this.ribbons = new Ribbons(6, { low: 60, medium: 110, high: 170, ultra: 240 }[quality] ?? 110, this.puffs.mat.uniforms.uLight);
+    this.group.add(this.puffs.mesh, this.ribbons.mesh);
     scene.add(this.group);
     const L = spec.geometry.length; const b = spec.wing.span;
     this.cone = vapourCone(L, b);
@@ -174,10 +256,15 @@ export class AircraftFx {
     const eng = spec.engines.positions;
     const tail = (s) => { const list = eng.filter((e) => Math.sign(e.z || s) === s); return new THREE.Vector3(-L * 0.42, list.reduce((a, e) => a + e.y, 0) / list.length, list.reduce((a, e) => a + e.z, 0) / list.length); };
     this.exits = eng.length === 1 ? [new THREE.Vector3(-L * 0.45, eng[0].y, 0)] : [tail(-1), tail(1)];
+    const lights = view.rigs[0].lights.nav; this.tips = [1, -1].map((s) => lights.find((l) => Math.sign(l.position.z) === s && Math.abs(l.position.z) > b * 0.15) ?? null);
     this.jet = !['piston', 'turboprop'].includes(spec.engines.spec.type);
     this.trails = new Map(); // emitter id -> last world position
     this.flares = []; this.drops = []; this.wheels = [0, 0, 0];
     this.dust = 0;
+  }
+
+  #ribbon(i, local, alpha, life, w0, w1, V) {
+    this.ribbons.feed(i, _p.copy(local).applyQuaternion(this.view.root.quaternion).add(this.view.root.position), alpha, life, w0, w1, V);
   }
 
   /** Emit along the path an emitter has flown since the last frame, one puff every `gap` metres. */
@@ -234,15 +321,15 @@ export class AircraftFx {
     // ---- contrails: engine water freezes in air colder than about -40 °C ----
     const flow = Math.max(...model.engines.map((e) => (e.running === false ? 0 : e.fuelFlow / Math.max(0.01, spec.engines.spec.fuelFlowMax || 1))));
     const con = crashed || !this.jet ? 0 : smooth(236, 226, air.T) * smooth(0.012, 0.06, air.sigma) * clamp(flow * 1.4, 0, 1);
-    this.exits.forEach((x, i) => { const id = `con${i}`; if (con > 0.05) this.#trail(id, x, gap(16), (p, age) => puffs.add(p, Z, 26, 1.0, 13, 1, 1, 1, 0.34 * con, 0, age)); else this.#stop(id); });
+    this.exits.forEach((x, i) => this.#ribbon(i, x, 0.62 * con, 30, 0.8, 11, V));
 
     // ---- vapour from hard manoeuvres in thick, damp air ----
     const damp = smooth(6500, 2500, alt);
     const pull = crashed ? 0 : damp * Math.max(smooth(3.6, 7, Math.abs(t.nz)), smooth(11, 20, t.alpha) * smooth(70, 110, V) * 0.8);
-    for (const s of [1, -1]) {
-      const id = `tip${s}`;
-      if (pull > 0.05) this.#trail(id, _v.set(this.tip.x, this.tip.y, this.tip.z * s).clone(), gap(1.6), (p, age) => puffs.add(p, Z, 0.7 + pull * 0.6, 0.22, 0.7, 1, 1, 1, 0.5 * pull, 0, age)); else this.#stop(id);
-    }
+    this.tips.forEach((l, i) => { // the navigation lights sit on the wing tips and move with swing wings
+      if (l) l.getWorldPosition(_p); else _p.set(this.tip.x, this.tip.y, this.tip.z * (i ? -1 : 1)).applyQuaternion(root.quaternion).add(root.position);
+      this.ribbons.feed(2 + i, _p, 0.6 * pull, 1.1, 0.07, 0.32, V);
+    });
     if (pull > 0.3 && this.jet) {
       const n = Math.min(4, Math.round(dt * 150 * this.k * pull)); const b = spec.wing.span;
       for (let i = 0; i < n; i++) puffs.add(_p.set(-spec.wing.chord * (0.1 + Math.random() * 0.4), (this.tip.y ?? 0) + 0.35, (Math.random() - 0.5) * b * 0.75).applyQuaternion(root.quaternion).add(root.position), _d.copy(model.vel).multiplyScalar(0.9), 0.22, 0.9, 2.6, 1, 1, 1, 0.34 * pull);
@@ -252,12 +339,14 @@ export class AircraftFx {
 
     // ---- smoke system and rocket trails ----
     const smoke = sp.on.smoke && !crashed;
-    if (smoke) this.#trail('smoke', this.exits[0], gap(5), (p, age) => puffs.add(p, Z, 11, 0.7, 6.5, 0.98, 0.98, 1, 0.62, 0, age)); else this.#stop('smoke');
+    if (smoke) this.#trail('smoke', this.exits[0], gap(7), (p, age) => puffs.add(p, Z, 11, 0.9, 7, 0.98, 0.98, 1, 0.4, 0, age)); else this.#stop('smoke');
+    this.#ribbon(4, this.exits[0], smoke ? 0.85 : 0, 12, 0.5, 3.4, V);
     const rocket = !crashed && (sp.boost?.burning ? 1 : spec.engines.spec.type === 'rocket' && model.engines.some((e) => e.thrust > 1) ? 0.55 : 0);
+    this.#ribbon(5, _v.set(sp.boost?.attached ? -15 : -spec.geometry.length * 0.7, 0, 0), rocket ? 0.9 * smooth(0.0005, 0.02, air.sigma) : 0, 22, 1.6 * (rocket || 1), 11, V);
     if (rocket) {
       const far = _p.set(sp.boost?.attached ? -14 : -spec.geometry.length * 0.62, 0, 0).clone(); const thick = smooth(0.0005, 0.02, air.sigma);
-      this.#trail('rocket', far, gap(9), (p, age) => { puffs.add(p, Z, 15, 2.2 * rocket + 0.6, 20 * rocket + 2, 1, 0.99, 0.97, 0.7 * thick, 0, age); });
-      this.#trail('fire', far, gap(4), (p, age) => puffs.add(p, _v.copy(model.vel).multiplyScalar(0.3), 0.12, 2.4 * rocket, 4 * rocket, 1, 0.62, 0.25, 0.8, 1, age));
+      this.#trail('rocket', far, gap(9), (p, age) => { puffs.add(p, Z, 15, 2.2 * rocket + 0.6, 20 * rocket + 2, 1, 0.99, 0.97, 0.35 * thick, 0, age); });
+      this.#trail('fire', far, gap(4), (p, age) => puffs.add(p, _v.copy(model.vel).multiplyScalar(0.3), Math.max(0.12, dt * 1.8), 2.4 * rocket, 4 * rocket, 1, 0.62, 0.25, 0.8, 1, age));
     } else { this.#stop('rocket'); this.#stop('fire'); }
 
     // ---- wheels: a puff as each tyre spins up; skids scrape sparks and dust ----
@@ -277,9 +366,9 @@ export class AircraftFx {
     this.dust += wash * dt * 70 * this.k;
     while (this.dust > 1) {
       this.dust--; const a = Math.random() * 6.283; const r = 4 + Math.random() * 6; const wet = this.water(root.position.x, root.position.z);
-      _p.set(root.position.x + Math.cos(a) * r, root.position.y - agl + 0.4, root.position.z + Math.sin(a) * r);
+      _p.set(root.position.x + Math.cos(a) * r, root.position.y - agl + 1.4, root.position.z + Math.sin(a) * r);
       const c = wet ? [0.9, 0.95, 1] : [0.66, 0.6, 0.5];
-      puffs.add(_p, _d.set(Math.cos(a) * 17, 1.5 + Math.random() * 2, Math.sin(a) * 17), 2.2, 1.2, 7, ...c, 0.24);
+      puffs.add(_p, _d.set(Math.cos(a) * 17, 1.5 + Math.random() * 2, Math.sin(a) * 17), 2.2, 1.6, 6, ...c, 0.2);
     }
 
     // ---- flares ----
@@ -289,7 +378,7 @@ export class AircraftFx {
       if (f.t > f.life) { this.flares.splice(i, 1); continue; }
       f.v.y -= 9.81 * dt; f.v.multiplyScalar(Math.exp(-0.9 * dt)); f.p.addScaledVector(f.v, dt);
       const k = 1 - (f.t / f.life) ** 3;
-      puffs.add(f.p, f.v, 0.09, 3.4 * k + 0.6, 2.6, 1, 0.86, 0.6, 1, 1); puffs.add(f.p, f.v, 0.09, 13 * k, 13, 1, 0.5, 0.18, 0.35, 1);
+      const blink = Math.max(0.09, dt * 1.8); puffs.add(f.p, f.v, blink, 3.4 * k + 0.6, 2.6, 1, 0.86, 0.6, 1, 1); puffs.add(f.p, f.v, blink, 13 * k, 13, 1, 0.5, 0.18, 0.35, 1);
       if (Math.random() < dt * 45 * this.k) puffs.add(f.p, _d.set(0, 1, 0), 4.5, 0.5, 4, 0.92, 0.92, 0.95, 0.45);
     }
 
@@ -300,6 +389,7 @@ export class AircraftFx {
       if (d.t > 25 || d.mesh.position.y < this.ground(d.mesh.position.x, d.mesh.position.z)) { this.group.remove(d.mesh); this.drops.splice(i, 1); }
     }
     this.#chutes(dt, model, sp);
+    this.ribbons.step(dt, wind);
     puffs.step(dt);
   }
 
@@ -324,7 +414,7 @@ export class AircraftFx {
   }
 
   reset() {
-    this.puffs.clear(); this.trails.clear(); this.flares.length = 0; this.wheels = [0, 0, 0];
+    this.puffs.clear(); this.ribbons.clear(); this.trails.clear(); this.flares.length = 0; this.wheels = [0, 0, 0];
     for (const d of this.drops) this.group.remove(d.mesh);
     this.drops.length = 0;
     for (const k of ['drag', 'brs']) if (this[k]) this[k].visible = false;
@@ -333,9 +423,9 @@ export class AircraftFx {
 
   dispose() {
     this.scene.remove(this.group);
+    this.ribbons.geo.dispose(); this.ribbons.mat.dispose();
     this.puffs.geo.dispose(); this.puffs.mat.dispose();
     this.cone.geometry.dispose(); this.cone.material.dispose();
     for (const k of ['drag', 'brs']) this[k]?.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   }
 }
-void UP;

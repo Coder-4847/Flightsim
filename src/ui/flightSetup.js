@@ -32,7 +32,7 @@ export const SKY_OPTIONS = [
 const formatHour = (hour) => `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.round((hour % 1) * 60)).padStart(2, '0')}`;
 
 
-const CLASS_TINT = { 'Light prop': '#7ee0a8', Turboprop: '#7ee0a8', 'Jet trainer': '#ffcf6b', 'Business jet': '#8fb6ff', Airliner: '#3cc0ff', Fighter: '#ff7a8a' };
+const CLASS_TINT = { 'Light prop': '#7ee0a8', Turboprop: '#7ee0a8', 'Jet trainer': '#ffcf6b', 'Business jet': '#8fb6ff', Airliner: '#3cc0ff', Fighter: '#ff7a8a', Tiltrotor: '#ffcf6b', Military: '#ff9a5a', Experimental: '#c58bff', Spacecraft: '#f4f7ff' };
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 /** Five comparable ratings (0..1 bars plus a display value) derived from the aircraft data. */

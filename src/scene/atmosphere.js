@@ -21,8 +21,22 @@ export const atmosphere = {
     uCloudShadow: { value: null },
     uCloudBox: { value: new THREE.Vector4(0, 0, 1, 0) },
     uCloudAlt: { value: new THREE.Vector2(1500, 600) },
+    // Land outside the modelled map: two colours and how much of it is water (environment.js setBiome).
+    uFarA: { value: new THREE.Color('#3d4f2a') }, uFarB: { value: new THREE.Color('#5d6237') }, uFarSea: { value: 0.35 },
   },
 };
+
+/** GLSL: colour of the land at world position p far from the map (`fade` 1 near .. 0 far away); w = share of water. */
+export const FAR_GLSL = /* glsl */ `
+uniform vec3 uFarA; uniform vec3 uFarB; uniform float uFarSea;
+float farH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float farN(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(farH(i), farH(i + vec2(1.0, 0.0)), f.x), mix(farH(i + vec2(0.0, 1.0)), farH(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec4 farLand(vec2 p, float fade) {
+  float big = farN(p / 61000.0 + 3.7) * 0.6 + farN(p / 23000.0 + 9.1) * 0.3 + farN(p / 9000.0) * 0.1 + (farN(p / 3100.0) - 0.5) * 0.05 * fade;
+  float hue = farN(p / 14000.0 + 40.0) * 0.6 + farN(p / 4200.0 + 5.0) * 0.4 * fade;
+  vec3 land = mix(uFarA, uFarB, hue) * (0.75 + 0.5 * mix(0.5, farN(p / 1700.0), fade));
+  return vec4(land, smoothstep(uFarSea + 0.015, uFarSea - 0.015, big));
+}`;
 
 /** GLSL declared before everything else in a fragment shader that uses the atmosphere. */
 export const ATMO_GLSL = /* glsl */ `

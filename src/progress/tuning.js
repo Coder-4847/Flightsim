@@ -29,7 +29,7 @@ export const TRACKS = [
     stat(spec) {
       const e = spec.engines.spec;
       const n = spec.engines.positions.length;
-      return e.type === 'turbofan' ? `Thrust ${Math.round(e.thrust * n / 1000)} kN` : `Power ${Math.round(e.power * n / 1000)} kW`;
+      return e.type !== 'piston' && e.type !== 'turboprop' ? `Thrust ${Math.round(e.thrust * n / 1000)} kN` : `Power ${Math.round(e.power * n / 1000)} kW`;
     },
   },
   {
@@ -88,7 +88,7 @@ export const TRACKS = [
     stat(spec) {
       // Rough still-air range: a full tank at about 60% of the maximum flow, flown at cruise speed.
       const e = spec.engines.spec;
-      const flow = e.fuelFlowMax * 0.6 * spec.engines.positions.length;
+      const flow = e.fuelFlowMax * (e.type === 'rocket' ? 1 : 0.6) * spec.engines.positions.length;
       const km = spec.mass.fuelCapacity / flow * spec.speeds.cruise * 1.852 / 3600;
       return `Range about ${Math.round(km / 10) * 10} km`;
     },

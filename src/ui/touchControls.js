@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { ACTIONS } from '../storage/keybinds.js';
+import { FEATURES } from '../flight/special.js';
 
 // On-screen flight controls for phones and tablets: a control yoke (pitch and roll), a rudder slider, a throttle
 // slider, the buttons used most, and a menu sheet that holds every other action the keyboard has. Everything goes
@@ -176,12 +177,15 @@ export function createTouchControls(hud, input, settings) {
       sheetBody));
   const categories = [];
   for (const a of ACTIONS) {
-    if (AXES.has(a.id) || DIRECT.has(a.id)) continue;
+    if (AXES.has(a.id) || DIRECT.has(a.id) || a.id.startsWith('feature_')) continue; // the special systems have their own section
     let cat = categories.find((c) => c.name === a.category);
     if (!cat) { cat = { name: a.category, items: [] }; categories.push(cat); }
     cat.items.push(a);
   }
   const sheetButtons = [];
+  const featHead = h('h3', 'Special systems');
+  const featGrid = h('div.tc-grid.tc-feat');
+  sheetBody.append(featHead, featGrid);
   for (const cat of categories) {
     sheetBody.append(h('h3', cat.name), h('div.tc-grid', cat.items.map((a) => {
       const b = btn(SHORT[a.id] ?? a.label, { action: a.id, cls: 'sheet' });
@@ -191,11 +195,39 @@ export function createTouchControls(hud, input, settings) {
       return b;
     })));
   }
+  // Special systems of the current aircraft: switches, selectors and levers with their real names.
+  const strip = h('div.tc-strip');
+  let featModel = null; let featItems = [];
+  function buildFeatures(m) {
+    featModel = m; featItems = [];
+    const sp = m.special;
+    const make = (id, cls) => {
+      const f = FEATURES[id];
+      if (f.kind === 'lever') {
+        const r = h('input', { type: 'range', min: 0, max: 1, step: 0.01, 'aria-label': f.label, oninput: () => controls()?.feature(id, Number(r.value)) });
+        const out = h('b');
+        const el = h('label.tc-lever', h('span', f.label), r, out);
+        featItems.push(() => { if (document.activeElement !== r) r.value = String(sp.val[id]); out.textContent = f.show(sp.pos[id]); });
+        return el;
+      }
+      const b = h(`button.tc-btn.${cls}`, { type: 'button', title: f.tip, onclick: () => controls()?.feature(id) }, f.label);
+      if (f.guard) b.classList.add('guard');
+      featItems.push(() => { if (f.kind === 'toggle') b.classList.toggle('on', !!sp.on[id]); if (f.kind === 'select') { const t = `${f.label} ${f.options[sp.sel[id]][0]}`; if (b.textContent !== t) b.textContent = t; } });
+      return b;
+    };
+    featGrid.replaceChildren(...sp.ids.map((id) => make(id, 'sheet')));
+    featHead.hidden = featGrid.hidden = !sp.ids.length;
+    // The three that matter most stay on the screen.
+    const main = (m.spec.touchFeatures ?? sp.ids).slice(0, 3);
+    strip.replaceChildren(...main.map((id) => make(id, 'top')), bAuto);
+  }
+  const bAuto = btn('AUTO', { action: 'ap_auto', cls: 'top', title: 'Automatic take-off or landing' });
+
   function toggleSheet(open = sheet.hidden) { sheet.hidden = !open; root.classList.toggle('sheet-open', open); }
   bMenu.addEventListener('pointerdown', (e) => { e.preventDefault(); toggleSheet(); });
 
   const rotate = h('div.tc-rotate', h('div', h('strong', 'Rotate your device'), h('span', 'The flight controls need landscape.')));
-  const root = h('div.tc', { hidden: true }, top, throttle, rudder, trim, yoke, bar, sheet, rotate);
+  const root = h('div.tc', { hidden: true }, top, strip, throttle, rudder, trim, yoke, bar, sheet, rotate);
   root.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // ---- activation and look -------------------------------------------------------------------------------------------------------
@@ -231,6 +263,9 @@ export function createTouchControls(hud, input, settings) {
       const m = hud.model;
       if (!c || !m) return;
       if (needHint) { needHint = false; hud.toast('Touch controls: yoke bottom right, rudder bottom left, throttle at the left edge, MENU for everything else'); }
+      if (m !== featModel) buildFeatures(m);
+      for (const f of featItems) f();
+      bAuto.classList.toggle('on', !!c.autopilot.auto);
       if (thrPointer == null) { thrValue = c.master; drawThrottle(thrValue); }
       const lit = (b, on) => b.classList.toggle('on', !!on);
       lit(bGear, m.controls.gearDown);

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { isa } from './atmosphere.js';
 import {
-  calibrateStall, deriveAero, flapConfig, groundEffect, liftCoefficient, waveDrag,
+  alphaForCl, calibrateStall, deriveAero, flapConfig, groundEffect, liftCoefficient, waveDrag,
 } from './aerodynamics.js';
 import { Engine } from './engine.js';
 import { FlightControlSystem } from './fcs.js';
 import { LandingGear } from './gear.js';
 import { AircraftSystems } from './systems.js';
+import { SpecialSystems } from './special.js';
 import { DEG, FPM, G, KT, approach, clamp } from './units.js';
 
 // 6-DOF rigid-body flight model.
@@ -28,6 +29,7 @@ const _tmp = new THREE.Vector3();
 const _wind = new THREE.Vector3();
 const _dq = new THREE.Quaternion();
 const _gust = new THREE.Vector3();
+const _inertia = new THREE.Vector3();
 const _flap = {};
 const _cl = {};
 
@@ -42,6 +44,7 @@ export class FlightModel {
     this.engines = spec.engines.positions.map((p) => new Engine(spec.engines.spec, p));
     this.fcs = new FlightControlSystem(spec);
     this.sys = new AircraftSystems(spec);
+    this.special = new SpecialSystems(spec); // the switches only this type has (see special.js)
     this.crossfeed = false; // fuel crossfeed valve: any tank may feed any engine
     this.assist = 'light';
 
@@ -153,7 +156,7 @@ export class FlightModel {
   }
 
   get mass() {
-    return this.spec.mass.empty + this.spec.mass.payload + this.fuel;
+    return this.spec.mass.empty + this.spec.mass.payload + this.fuel + this.special.mass;
   }
 
   // ---- placement --------------------------------------------------------------
@@ -193,6 +196,7 @@ export class FlightModel {
 
     const heading = (init.heading ?? 0) * DEG;
     const mode = init.mode ?? 'runway';
+    this.special.reset(mode);
     if (mode === 'runway') {
       this.controls.flapsStage = spec.flaps.takeoffStage ?? 0;
       this.surfaces.flap = spec.flaps.stages[this.controls.flapsStage].deg;
@@ -253,7 +257,7 @@ export class FlightModel {
     const qbar = 0.5 * 1.225 * eas * eas; // equals 0.5 * rho * TAS^2
     const flap = flapConfig(this.derived, this.surfaces.flap, {});
     const clNeeded = (this.mass * G * Math.cos(gamma)) / (qbar * spec.wing.area);
-    const alpha = (clNeeded - flap.cl0) / this.derived.clAlpha;
+    const alpha = alphaForCl(clNeeded / this.special.clK, flap, this.derived.clAlpha);
     this.#setOrientation(heading, gamma + alpha, 0);
     // Velocity runs along the flight path (pitch minus alpha above the horizon).
     const dir = new THREE.Vector3(Math.sin(heading) * Math.cos(gamma), Math.sin(gamma), -Math.cos(heading) * Math.cos(gamma));
@@ -264,7 +268,7 @@ export class FlightModel {
     const air = this.#computeAero(0, true);
     const dragForce = air.cd * qbar * spec.wing.area;
     const needed = dragForce + this.mass * G * Math.sin(gamma);
-    const e = { sigma: env.sigma, mach: tas / env.speedOfSound, tas };
+    const e = { sigma: env.sigma, mach: tas / env.speedOfSound, tas, lit: this.special.has.has('rocket') ? false : undefined };
     let lo = 0;
     let hi = 1;
     for (let i = 0; i < 24; i++) {
@@ -314,14 +318,15 @@ export class FlightModel {
     air.alphaStall = flap.alphaStall;
     liftCoefficient(air.alpha, flap, this.derived.clAlpha, _cl);
     const ge = groundEffect(Math.max(this.agl, 0.1) + (spec.geometry.wingHeight ?? 0), spec.wing.span);
-    air.cl = _cl.cl * ge.liftFactor;
+    const sp = this.special;
+    air.cl = _cl.cl * ge.liftFactor * sp.clK;
     air.separation = _cl.separation;
     const a = spec.aero;
     const gear = this.gear.extension;
     air.cd = a.cd0 + flap.cd + a.gearCd * gear
       + a.speedbrakeCd * this.surfaces.speedbrake
-      + this.derived.inducedK * air.cl * air.cl * ge.inducedFactor
-      + waveDrag(air.mach, a)
+      + this.derived.inducedK * sp.cdiK * air.cl * air.cl * ge.inducedFactor / (sp.clK > 1 ? sp.clK : 1)
+      + waveDrag(air.mach - sp.mcrit, a) * sp.waveK + sp.cd
       + _cl.separation * 1.1 * Math.sin(air.alpha) ** 2
       + 0.5 * air.beta * air.beta;
     return air;
@@ -348,12 +353,13 @@ export class FlightModel {
 
   #cgFraction() {
     const { cg, mass } = this.spec;
+    const shift = this.special.cgShift;
     if (this.tanks.length) {
       const dry = mass.empty + mass.payload;
       const moment = dry * cg.empty + this.tanks.reduce((sum, t) => sum + t.content * t.arm, 0);
-      return moment / (dry + this.fuel);
+      return moment / (dry + this.fuel) + shift;
     }
-    return cg.empty + (cg.full - cg.empty) * clamp(this.fuel / mass.fuelCapacity, 0, 1);
+    return cg.empty + (cg.full - cg.empty) * clamp(this.fuel / mass.fuelCapacity, 0, 1) + shift;
   }
 
   // ---- simulation step ------------------------------------------------------------
@@ -367,6 +373,8 @@ export class FlightModel {
     this.agl = this.pos.y - this.world.groundHeight(this.pos.x, this.pos.z);
 
     const air = this.#computeAero(0);
+    const sp = this.special;
+    if (!settling) sp.update(dt, this, air);
     const mass = this.mass;
     const ref = spec.mass.ref;
     const inertia = spec.inertia;
@@ -388,7 +396,7 @@ export class FlightModel {
       p, q, r, alpha: air.alpha, beta: air.beta, bank: bankAngle, pitch: pitchAngle,
       pathAngle: Math.asin(clamp(this.vel.y / Math.max(this.vel.length(), 1), -1, 1)),
       qbar: air.qbar, tas: air.tas, alphaStall: air.alphaStall,
-      nz: air.nz, onGround: this.gear.weightOnWheels,
+      nz: air.nz, onGround: this.gear.weightOnWheels, airless: Math.max(sp.rcsK, sp.hoverK, sp.on.brs ? 1 : 0), vector: sp.on.vector,
     }, this.assist, c.trim);
     const ctl = spec.controls;
     const surf = this.surfaces;
@@ -410,15 +418,26 @@ export class FlightModel {
     const env = { sigma: air.sigma, mach: air.mach, tas: air.tas };
     let thrustTotal = 0;
     let fuelFlow = 0;
+    const hover = sp.hoverThrottle(this, this.liftPeak ?? 1);
+    let peak = 0;
     for (let i = 0; i < this.engines.length; i++) {
       const e = this.engines[i];
       e.mixture = c.mixture ?? 1;
       e.propLever = c.prop ?? 1;
-      e.step(dt, c.throttle[i], env, this.#hasFuelFor(i));
+      sp.engineEnv(i, env);
+      e.step(dt, hover ?? c.throttle[i], env, this.#hasFuelFor(i));
+      if (hover !== null) { // the hold solves for thrust directly, without the engine's own lag getting in the way
+        const max = e.failed || !e.running ? 0 : e.thrustAt(1, env) * (env.lift ? 1 + env.lift * ((e.spec.liftGain ?? 1) - 1) : 1);
+        peak += max;
+        e.thrust = approach(this.hoverT ?? e.thrust, max * hover, max * dt * 1.6);
+        this.hoverT = e.thrust;
+        e.spool = Math.max(e.spool, 0.2 + 0.75 * hover);
+      }
       thrustTotal += e.thrust;
       fuelFlow += e.fuelFlow;
       if (!settling) this.#drawFuel(i, e.fuelFlow * dt);
     }
+    if (hover !== null) this.liftPeak = peak; else { this.hoverT = undefined; this.liftPeak = undefined; }
 
     // Aerodynamic forces and moments.
     const S = spec.wing.area;
@@ -471,14 +490,16 @@ export class FlightModel {
     // Thrust, engine offsets and propeller reaction effects.
     for (const e of this.engines) {
       _aeroForceB.x += e.thrust;
-      _torque.y += e.position.z * e.thrust; // engine on the right pushes the nose left
-      _torque.z += -e.position.y * e.thrust; // engine above the CG pitches the nose down
+      const level = 1 - Math.min(1, sp.tilt * 1.5); // swivelled thrust is balanced by the lift system
+      _torque.y += e.position.z * e.thrust * level; // engine on the right pushes the nose left
+      _torque.z += -e.position.y * e.thrust * level; // engine above the CG pitches the nose down
       if (spec.engines.spec.propTorque) {
         const f = e.thrust / Math.max(spec.engines.spec.staticThrust, 1);
         _torque.x += -spec.engines.spec.propTorque * f; // reaction roll, opposite the prop rotation
         _torque.y += spec.engines.spec.propYaw * f * Math.max(0, 1 - air.tas / 60); // slipstream/P-factor pulls left at low speed
       }
     }
+    if (!settling) sp.forces(this, air, _aeroForceB, _torque, _inertia.set(Ix, Iy, Iz), thrustTotal, dt);
     this.air.nz = (_aeroForceB.y) / (mass * G);
 
     // World forces: aero+thrust, gravity, ground.
@@ -486,7 +507,7 @@ export class FlightModel {
     _force.y -= mass * G;
     _gearForce.set(0, 0, 0);
     _gearTorque.set(0, 0, 0);
-    const brakeAll = c.parkingBrake ? 1 : 0;
+    const brakeAll = c.parkingBrake ? 1 : sp.brake;
     const gearCtl = {
       brakeLeft: Math.max(c.brakeLeft, brakeAll) * sys.brakePower,
       brakeRight: Math.max(c.brakeRight, brakeAll) * sys.brakePower,
@@ -542,7 +563,7 @@ export class FlightModel {
     const overspeed = air.ias / (lim.vne * KT);
     const vulnerable = this.damageEnabled;
     if (vulnerable && (overspeed > 1 || (lim.mmo && air.mach > lim.mmo))) {
-      dmg.overspeed += dt * Math.max(overspeed - 1, air.mach - (lim.mmo ?? 9)) * 2.5 + (overspeed > 1.2 ? 1 : 0);
+      dmg.overspeed += dt * Math.max(overspeed - 1, air.mach - (lim.mmo ?? 99)) * 2.5 + (overspeed > 1.2 ? 1 : 0);
     }
     if (dmg.overspeed >= 1) return this.#crash('Structural failure: overspeed');
     if (vulnerable && (air.nz > lim.nzPos * 1.45 || air.nz < lim.nzNeg * 3.2)) { // negative g is very forgiving: the pilot has to try hard to break the airframe
@@ -556,7 +577,7 @@ export class FlightModel {
       td.fpm = sink / FPM;
       td.grade = gradeLanding(sink, lim);
       this.events.push({ type: 'touchdown', ...td });
-      if (vulnerable && sink > lim.crashLanding) return this.#crash(`Crashed on landing (${Math.round(td.fpm)} ft/min)`);
+      if (vulnerable && sink > (this.special.on.brs ? 10 : lim.crashLanding)) return this.#crash(`Crashed on landing (${Math.round(td.fpm)} ft/min)`);
       if (sink > lim.hardLanding) dmg.landing = Math.min(1, dmg.landing + 0.5);
     }
     const strike = this.gear.strike;
@@ -571,7 +592,7 @@ export class FlightModel {
         this.events.push({ type: 'strike', where: 'airframe' });
       }
       // A hard impact destroys the aircraft; a scrape (tail strike, belly slide) builds up damage over time.
-      if (strike.sink > 6 || (vulnerable && strike.load > 30 * this.mass * G)) {
+      if (strike.sink > (this.special.on.brs ? 10 : 6) || (vulnerable && strike.load > 30 * this.mass * G)) {
         return this.#crash('Crashed: airframe struck the ground');
       }
       dmg.scrape = (dmg.scrape ?? 0) + dt * (strike.load / (this.mass * G)) * Math.min(horizontal / 40, 1.5) * 0.35;
@@ -583,10 +604,13 @@ export class FlightModel {
     if (this.pos.y < this.world.groundHeight(this.pos.x, this.pos.z) - 2) {
       return this.#crash('Crashed into terrain');
     }
-    const stalled = air.separation > 0.5 && !this.gear.weightOnWheels;
+    // Hovering, in near-vacuum or under a parachute the wing is not what holds the aircraft up.
+    const sp = this.special;
+    const wingless = sp.hoverK > 0.05 || sp.tilt > 0.5 || sp.rcsK > 0.3 || sp.on.brs || this.air.qbar < 250;
+    const stalled = !wingless && air.separation > 0.5 && !this.gear.weightOnWheels && !(sp.on.vector && air.tas > 40);
     if (stalled && !this.stalled) this.events.push({ type: 'stall' });
     this.stalled = stalled;
-    this.stallWarning = air.alpha > 0.88 * air.alphaStall && air.tas > 8 && !this.gear.weightOnWheels;
+    this.stallWarning = !wingless && air.alpha > 0.88 * air.alphaStall && air.tas > 8 && !this.gear.weightOnWheels;
   }
 
   #crash(reason) {
@@ -633,6 +657,7 @@ export class FlightModel {
       parkingBrake: this.controls.parkingBrake, trim: this.controls.trim,
       speedbrake: this.surfaces.speedbrake, afterburner: Math.max(0, ...this.engines.map((e) => e.afterburner)),
       powered: this.sys.powered, failures: this.sys.describe(this), apuSpool: this.sys.apu.spool, dumping: this.sys.dumping, crossfeed: this.crossfeed,
+      special: this.special, skinC: this.special.skinT - 273, qbar: air.qbar, sigma: air.sigma,
       crashed: this.crashed, fuelFlow: this.engines.reduce((s, e) => s + e.fuelFlow, 0),
     };
   }

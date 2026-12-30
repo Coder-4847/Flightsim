@@ -12,11 +12,12 @@ import regional from './data/regional.js';
 import trainer from './data/trainer.js';
 import turboprop72 from './data/turboprop72.js';
 import widebody from './data/widebody.js';
+import { EXOTIC } from './data/exotic.js';
 
-// The 14-aircraft roster, ordered roughly by size and complexity for the hangar screen.
+// The roster: the 14 everyday types, ordered roughly by size and complexity, then the special aircraft.
 export const AIRCRAFT = [
   cessna172, caravan, trainer, kingair, turboprop72, citation, bizjet,
-  regional, narrowbody, widebody, jumbo, fighter, hornet, heavyfighter,
+  regional, narrowbody, widebody, jumbo, fighter, hornet, heavyfighter, ...EXOTIC,
 ];
 
 export function getAircraft(id) {

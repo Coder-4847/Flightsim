@@ -70,6 +70,7 @@ export default {
   limits: { vne: 365, mmo: 0.92, nzPos: 2.5, nzNeg: -1.0, hardLanding: 2.2, crashLanding: 3.8 },
   speeds: { cruise: 290, vr: 160, vx: 170, vy: 250, vapp: 150, vfe: 255, vno: 335 },
 
+  features: ['reverse', 'spoilers', 'autobrake', 'belts'],
   livery: { regSize: 20, base: '#f3f4f5', stripe: '#13407a', stripe2: '#c9a24a', belly: '#d3d7db', wing: '#e4e7ea' },
   cockpit: {
     eye: { x: 33.0, y: 4.1, z: -0.62 }, panel: 'airliner', seats: 400, yoke: 'yoke', width: 1.15,

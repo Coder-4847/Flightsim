@@ -85,7 +85,7 @@ export class FlightControlSystem {
     const f = this.spec.fcs;
     const sched = clamp(Q_REF / Math.max(s.qbar, 800), 0.25, 3);
     const protect = assist !== 'off';
-    const airborne = !s.onGround && s.tas > 50;
+    const airborne = !s.onGround && s.tas > 50 && !(s.airless > 0.5);
 
     // Load factor that keeps the flight path straight with the stick centred: cos(gamma)/cos(phi). Beyond 60
     // degrees of bank that would demand ever more g, so it fades out to zero g at the knife edge and carries
@@ -103,7 +103,7 @@ export class FlightControlSystem {
       // looking a fifth of a second ahead so a fast pull-up is caught in time.
       const alpha0 = -2 * DEG;
       const aPred = s.alpha + 0.2 * Math.max(s.q, 0);
-      const nzAtLimit = s.nz * (f.alphaLimit * DEG - alpha0) / Math.max(aPred - alpha0, 0.05);
+      const nzAtLimit = s.nz * ((s.vector && input.pitch > 0.7 ? f.vectorAlpha ?? f.alphaLimit : f.alphaLimit) * DEG - alpha0) / Math.max(aPred - alpha0, 0.05);
       nzCmd = Math.min(nzCmd, nzAtLimit);
     }
     const v = Math.max(s.tas, 40);
@@ -123,6 +123,7 @@ export class FlightControlSystem {
       this.integrator *= 1 - Math.min(1, dt * 0.5); // on the ground the elevator is the pilot's alone
     }
     elevator += this.integrator;
+    if (s.onGround) elevator += input.pitch * (f.groundPitch ?? 0); // long aircraft need the full elevator to rotate
     out.elevator = clamp(elevator, -1, 1);
 
     const pMax = f.rollRate * DEG * clamp(1.2 - s.alpha / (20 * DEG), 0.35, 1);

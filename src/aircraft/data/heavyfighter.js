@@ -56,6 +56,7 @@ export default {
   limits: { vne: 750, mmo: 2.0, nzPos: 9, nzNeg: -3, hardLanding: 4.0, crashLanding: 6.2 },
   speeds: { cruise: 380, vr: 155, vx: 280, vy: 380, vapp: 145, vfe: 270, vno: 700 },
 
+  features: ['vector', 'flares', 'nvg', 'eject'],
   livery: { base: '#8f979f', belly: '#7e868e', wing: '#868e96', roughness: 0.5, metalness: 0.15, regColor: '#1f3a5c', tip: 0x474e56 },
   cockpit: {
     eye: { x: 4.6, y: 1.05, z: 0 }, panel: 'fighter', seats: 1, yoke: 'stick',

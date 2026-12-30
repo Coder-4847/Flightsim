@@ -3,6 +3,8 @@ import { approach, clamp, smoothstep } from './units.js';
 // One engine. Three families share an interface:
 //   piston / turboprop : shaft power -> thrust through a propeller, T = eta*P / sqrt(V^2 + Vc^2)
 //                        (Vc fixes the static thrust; thrust falls with speed as a real prop does)
+//   rocket             : thrust from the propellant flow alone, nearly independent of the air
+//   combined           : one engine that changes cycle with speed: turbine, ramjet, scramjet (env.mode)
 //   turbofan           : thrust = Tmax * spool^2.5 * density lapse * Mach lapse, optional afterburner
 // `spec` fields (see aircraft data files): type, power/thrust, idle, spoolUp/Down, fuelFlow, ...
 
@@ -30,6 +32,8 @@ export class Engine {
   /** Thrust from a (possibly steady-state) spool value. */
   thrustAt(spool, env) {
     const s = this.spec;
+    if (s.type === 'rocket') return env.lit === false ? 0 : s.thrust * spool * (1 - 0.14 * env.sigma);
+    if (s.type === 'combined') return this.#combined(spool, env);
     if (s.type === 'turbofan') {
       const dry = (s.afterburner ? s.thrustDry : s.thrust) * spool ** 2.5;
       const lapse = env.sigma ** (s.altitudeLapse ?? 0.8);
@@ -47,6 +51,21 @@ export class Engine {
     const prop = (s.propEfficiency * pitchCruise * power) / Math.sqrt(env.tas * env.tas + vc * vc);
     // Turboprops also have a small residual jet thrust.
     return prop + (s.type === 'turboprop' ? 0.06 * prop : 0);
+  }
+
+  /** Air-breathing thrust of each cycle: the turbine fades above Mach 3, the ram engines live on dynamic pressure. */
+  #combined(spool, env) {
+    const s = this.spec;
+    const M = env.mach;
+    const q = 0.5 * 1.225 * env.sigma * env.tas * env.tas;
+    const power = Math.max(0, (spool - 0.12) / 0.88);
+    const mode = env.mode ?? (M < 2.6 ? 'TURB' : M < 5.4 ? 'RAM' : 'SCRAM');
+    if (mode === 'TURB') {
+      const ab = 1 + this.afterburnerAmount * (s.thrust / s.thrustDry - 1);
+      return s.turbine === false ? 0 : s.thrustDry * spool ** 2.5 * ab * env.sigma ** 0.7 * (1 + 0.45 * M) * (1 - smoothstep(2.7, 3.6, M));
+    }
+    const window = mode === 'RAM' ? smoothstep(1.3, 2.6, M) * (1 - smoothstep(5.6, 7, M)) : smoothstep(4.2, 5.4, M) * (1 - smoothstep(10.4, 13, M));
+    return s.capture * Math.min(q, 90000) * window * power * (env.cowl ?? 1);
   }
 
   /** The mixture that gives best power at this air density (thin air needs a leaner mixture). */
@@ -71,12 +90,12 @@ export class Engine {
    */
   step(dt, throttle, env, hasFuel) {
     const s = this.spec;
-    this.running = !this.failed && hasFuel;
+    this.running = !this.failed && hasFuel && env.lit !== false;
     let lever = throttle;
     let ab = 0;
     if (s.afterburner) {
       const t = s.abThreshold ?? 0.85;
-      ab = throttle > t ? (throttle - t) / (1 - t) : 0;
+      ab = throttle > t && env.reheat !== false ? (throttle - t) / (1 - t) : 0;
       lever = Math.min(throttle / t, 1);
     }
     const target = this.running ? Engine.targetSpool(s, lever) : 0;
@@ -84,12 +103,20 @@ export class Engine {
     this.spool = approach(this.spool, target, rate * dt * (this.running ? 1 : 2));
     this._ab = this.running && this.spool > 0.9 ? ab : 0;
     this.afterburner = approach(this.afterburner, this._ab, dt * 2.5);
-    this.thrust = this.running || this.spool > 0.02 ? this.thrustAt(this.spool, env) : 0;
+    this.thrust = this.running || this.spool > 0.02 ? this.thrustAt(this.spool, env) * (env.k ?? 1) : 0;
+    if (env.lift) this.thrust *= 1 + env.lift * ((s.liftGain ?? 1) - 1);
+    if (env.reverse) this.thrust *= 1 - 1.5 * env.reverse; // full reverse gives half of the forward thrust, backwards
 
+    if (s.isp) { // rockets and ram engines: flow follows thrust
+      const isp = s.type === 'combined' ? { TURB: this.afterburner > 0.05 ? 1900 : 3600, RAM: 1900, SCRAM: 1500 }[env.mode ?? 'TURB'] : s.isp;
+      this.fuelFlow = Math.abs(this.thrust) / (isp * 9.81) + (this.running && s.type === 'combined' ? s.fuelFlowIdle ?? 0 : 0);
+      return;
+    }
     const fuelLevel = (this.spool - (s.idle ?? 0.1)) / (1 - (s.idle ?? 0.1));
     this.fuelFlow = this.spool > 0.02
       ? (s.fuelFlowIdle + (s.fuelFlowMax - s.fuelFlowIdle) * clamp(fuelLevel, 0, 1)
         + (s.afterburner ? (s.fuelFlowAb - s.fuelFlowMax) * this.afterburner : 0)) * (s.type === 'piston' ? 0.45 + 0.55 * this.mixture : 1)
+        * (s.fuelLapse ? Math.max(0.2, env.sigma ** 0.72 * (1 + 0.45 * env.mach)) : 1)
       : 0;
   }
 

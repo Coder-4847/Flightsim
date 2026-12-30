@@ -30,7 +30,7 @@ export function deriveAero(spec) {
   const stages = flaps.stages.map((stage) => {
     const vs = stage.vs * KT;
     const clMax = (2 * spec.mass.ref * G) / (RHO0 * wing.area * vs * vs);
-    return { deg: stage.deg, clMax, cd: stage.cd, cm: stage.cm ?? 0 };
+    return { deg: stage.deg, clMax, cd: stage.cd, cm: stage.cm ?? 0, kv: aero.vortex ?? 0 };
   });
   const clean = stages[0];
   for (const s of stages) {
@@ -58,6 +58,7 @@ export function flapConfig(derived, flapDeg, out = {}) {
   out.cl0 = lerp(a.cl0, b.cl0, t);
   out.alphaStall = lerp(a.alphaStall, b.alphaStall, t);
   out.alphaCenter = lerp(a.alphaCenter, b.alphaCenter, t);
+  out.kv = a.kv;
   out.cd = lerp(a.cd, b.cd, t);
   out.cm = lerp(a.cm, b.cm, t);
   return out;
@@ -72,8 +73,8 @@ export function flapConfig(derived, flapDeg, out = {}) {
 export function liftCoefficient(alpha, cfg, clAlpha, out) {
   const center = alpha >= 0 ? cfg.alphaCenter : cfg.alphaCenter * 0.8; // negative stall comes earlier
   const sep = 1 / (1 + Math.exp(-(Math.abs(alpha) - center) / STALL_WIDTH));
-  const linear = cfg.cl0 + clAlpha * alpha;
-  const flat = 1.05 * Math.sin(2 * alpha);
+  const linear = cfg.cl0 + clAlpha * alpha + (cfg.kv ?? 0) * alpha * Math.abs(alpha); // kv: vortex lift of slender deltas
+  const flat = (cfg.kv ? 0.85 * cfg.clMax : 1.05) * Math.sin(2 * alpha);
   out.cl = (1 - sep) * linear + sep * flat;
   out.separation = sep;
   return out;
@@ -96,14 +97,21 @@ export function calibrateStall(cfg, clAlpha) {
     }
     return { peak, at };
   };
-  let lo = (cfg.clMax - cfg.cl0) / clAlpha;
-  let hi = lo + 14 * DEG;
+  let lo = ((cfg.clMax - cfg.cl0) / clAlpha) * (cfg.kv ? 0.3 : 1);
+  let hi = lo / (cfg.kv ? 0.3 : 1) + 14 * DEG;
   for (let i = 0; i < 28; i++) {
     const mid = (lo + hi) / 2;
     if (peakOf(mid).peak < cfg.clMax) lo = mid; else hi = mid;
   }
   const result = peakOf((lo + hi) / 2);
   cfg.alphaStall = result.at;
+}
+
+/** Angle of attack that gives lift coefficient `cl` in attached flow (inverse of the linear + vortex curve). */
+export function alphaForCl(cl, cfg, clAlpha) {
+  const d = cl - cfg.cl0;
+  if (!cfg.kv) return d / clAlpha;
+  return Math.sign(d) * (-clAlpha + Math.sqrt(clAlpha * clAlpha + 4 * cfg.kv * Math.abs(d))) / (2 * cfg.kv);
 }
 
 /** Ground effect: induced drag falls and lift slope rises close to the surface. */
@@ -117,6 +125,7 @@ export function groundEffect(heightAboveGround, span) {
 export function waveDrag(mach, aero) {
   if (!aero.machCrit) return 0;
   const rise = smoothstep(aero.machCrit, aero.machCrit + 0.22, mach);
-  const decay = 1 - 0.18 * smoothstep(1.25, 1.8, mach);
+  // Aircraft built to go fast (aero.hyper) see their drag coefficient keep falling with Mach number.
+  const decay = aero.hyper ? 1 / (1 + aero.hyper * Math.max(0, mach - 1.2)) : 1 - 0.18 * smoothstep(1.25, 1.8, mach);
   return (aero.waveDrag ?? 0.02) * rise * decay;
 }

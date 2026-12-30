@@ -55,6 +55,7 @@ export default {
   limits: { vne: 260, nzPos: 3.2, nzNeg: -1.3, hardLanding: 3.0, crashLanding: 5.0 },
   speeds: { cruise: 200, vr: 95, vx: 100, vy: 110, vapp: 105, vfe: 200, vno: 181 },
 
+  features: ['beta', 'belts'],
   livery: { base: '#f4f5f7', stripe: '#17365f', stripe2: '#c9a24a', belly: '#d8dce2', wing: '#f4f5f7', tip: 0xd6d9de },
   cockpit: {
     eye: { x: 3.0, y: 0.5, z: -0.4 }, panel: 'steam2', seats: 8, yoke: 'yoke',

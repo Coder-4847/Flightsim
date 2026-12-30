@@ -54,6 +54,7 @@ export default {
   limits: { vne: 305, mmo: 0.77, nzPos: 3.6, nzNeg: -1.44, hardLanding: 3.0, crashLanding: 5.0 },
   speeds: { cruise: 230, vr: 105, vx: 115, vy: 160, vapp: 110, vfe: 200, vno: 260 },
 
+  features: ['reverse', 'belts'],
   livery: { base: '#f6f7f9', stripe: '#0f6b6f', stripe2: '#9aa5b1', belly: '#d9dde3', wing: '#f6f7f9' },
   cockpit: {
     eye: { x: 3.9, y: 0.42, z: -0.42 }, panel: 'glass', seats: 6, yoke: 'yoke',

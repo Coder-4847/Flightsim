@@ -229,7 +229,7 @@ export class FlightSession {
     const post = this.flightScene.post;
     const follow = this.cameras.mode === 'tower' || this.crashFx?.active ? 0 : this.flightScene.camera.position.distanceTo(this.view.root.position) + this.spec().geometry.length * 0.8;
     post.near.set(follow, follow * 1.8 + 1);
-    post.haze = this.crashFx?.active ? [] : this.view.exhausts(this.model);
+    post.haze = this.crashFx?.active || this.model.special.boost?.attached ? [] : this.view.exhausts(this.model);
   }
 
   spec() { return this.model.spec; }

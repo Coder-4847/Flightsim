@@ -23,7 +23,7 @@ export class LandingGear {
    * @param refMass mass the struts are tuned for (kg)
    * @param cgX     CG x (for load sharing), usually 0
    */
-  constructor(spec, strikes, refMass) {
+  constructor(spec, strikes, refMass, inertia = null) {
     this.spec = spec;
     this.retractable = spec.retractable;
     this.extension = 1; // 0 = fully up, 1 = down and locked
@@ -58,15 +58,15 @@ export class LandingGear {
         spin: 0,
         radius: spec.wheelRadius ?? 0.3,
         onGround: false,
+        gone: false, burst: false, wear: 0, slip: 0, aloft: 1, // damage (see damage.js)
       };
     });
     const kBody = kTotal * 2.5;
-    this.strikes = (strikes ?? []).map((pos) => ({
-      pos: new THREE.Vector3(pos.x, pos.y, pos.z),
-      k: kBody,
-      c: 2 * 0.5 * Math.sqrt(kBody * refMass * 0.4),
-      load: 0,
-    }));
+    // A far corner of the airframe (a wing tip, the tail) moves only part of the mass, so it pushes back more softly.
+    this.strikes = (strikes ?? []).map((pos) => {
+      const share = inertia ? 1 / (1 + refMass * ((pos.x * pos.x) / inertia.pitch + (pos.z * pos.z) / inertia.roll)) : 1;
+      return { pos: new THREE.Vector3(pos.x, pos.y, pos.z), load: 0, was: 0, share, k: kBody * Math.max(0.12, share), c: 2 * 0.8 * Math.sqrt(kBody * refMass * 0.4) * Math.max(0.12, share) };
+    });
     // Lowest wheel (for spawning on the ground).
     this.height = -Math.min(...this.wheels.map((w) => w.pos.y));
     this.staticCompression = 0.4 * travel;
@@ -99,6 +99,7 @@ export class LandingGear {
 
     if (this.extension > 0.9) {
       for (const wh of this.wheels) {
+        if (wh.gone) { wh.load = 0; wh.onGround = false; wh.compression = 0; continue; }
         _r.copy(wh.pos).applyQuaternion(q);
         _p.copy(pos).add(_r);
         _v.copy(_w).cross(_r).add(vel);
@@ -132,11 +133,13 @@ export class LandingGear {
         const vf = _v.dot(_f);
         const vs = _v.dot(_right);
         const surf = world.surface(_p.x, _p.z);
+        wh.slip = vs;
+        const roll = surf.rolling + (wh.burst ? 0.09 : 0); const grip = surf.friction * (wh.burst ? 0.55 : 1);
 
         const brake = wh.brakeable ? (wh.name === 'mainLeft' ? ctl.brakeLeft : ctl.brakeRight) : 0;
-        let fx = -n * (surf.rolling * Math.tanh(vf / 0.6) + this.spec.brakeMu * brake * Math.tanh(vf / 0.12));
-        let fs = -n * surf.friction * Math.tanh(vs / (0.15 * (Math.abs(vf) + 1.5)));
-        const limit = n * surf.friction;
+        let fx = -n * (roll * Math.tanh(vf / 0.6) + this.spec.brakeMu * brake * (wh.burst ? 0.4 : 1) * Math.tanh(vf / 0.12));
+        let fs = -n * grip * Math.tanh(vs / (0.15 * (Math.abs(vf) + 1.5)));
+        const limit = n * grip;
         const mag = Math.hypot(fx, fs);
         if (mag > limit) {
           fx *= limit / mag;
@@ -162,12 +165,12 @@ export class LandingGear {
       const pen = world.groundHeight(_p.x, _p.z) - _p.y;
       if (pen <= 0) { sp.load = 0; continue; }
       _v.copy(_w).cross(_r).add(vel);
-      const n = clamp(sp.k * pen + sp.c * Math.max(-_v.y, 0), 0, 40 * state.mass * G);
+      const n = clamp((sp.k * pen + sp.c * Math.max(-_v.y, 0)) * (_v.y > 0.05 ? 0.35 : 1), 0, 40 * state.mass * G); // metal crumples: little comes back
       sp.load = n;
       strikeLoad = Math.max(strikeLoad, n);
       strikeSink = Math.max(strikeSink, -_v.y);
       const horiz = Math.hypot(_v.x, _v.z) || 1;
-      _force.set(-_v.x / horiz, 0, -_v.z / horiz).multiplyScalar(0.6 * n * Math.tanh(horiz / 0.5)).addScaledVector(UP, n);
+      _force.set(-_v.x / horiz, 0, -_v.z / horiz).multiplyScalar(0.42 * n * Math.tanh(horiz / 0.5)).addScaledVector(UP, n);
       forceOut.add(_force);
       _tq.crossVectors(_r, _force).applyQuaternion(_qInv);
       torqueOut.add(_tq);

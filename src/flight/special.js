@@ -94,7 +94,7 @@ export class SpecialSystems {
     this.unstarts = 0;
     this.chuteState = 0; // 0 packed, 1 open, 2 gone
     this.finOn = this.has.has('ventral');
-    this.skinT = 288; // K, hottest part of the skin
+    this.skinT = 288; this.airT = 288; this.edgeT = undefined; // K, hottest part of the skin
     this.heat = 0; // 0..1 of the temperature limit
     this.overheat = 0;
     this.signature = 1;
@@ -326,6 +326,8 @@ export class SpecialSystems {
     let eq = (lo + hi) / 2;
     if (this.on.cooling) { eq = T + (eq - T) * 0.62; m.drainFuel(0.6 * step * smoothstep(3, 6, air.mach)); }
     this.skinT += (eq - this.skinT) * Math.min(1, step / 9);
+    // Blunt noses and leading edges run hotter than the flat skin behind them.
+    this.airT = T; const edge = Math.min(Tr, eq * (1 + 0.32 * smoothstep(2.5, 6, air.mach))); this.edgeT = (this.edgeT ?? edge) + (edge - (this.edgeT ?? edge)) * Math.min(1, step / 5);
     const limit = tmax + (this.pos.shield ? 180 * this.pos.shield : 0);
     this.heat = (this.skinT - 273) / limit;
     if (this.heat > 1.02) this.overheat += step * (this.heat - 1) * 1.2; else this.overheat = Math.max(0, this.overheat - step * 0.02);

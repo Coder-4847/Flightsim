@@ -8,6 +8,7 @@ import { FlightControlSystem } from './fcs.js';
 import { LandingGear } from './gear.js';
 import { AircraftSystems } from './systems.js';
 import { SpecialSystems } from './special.js';
+import { DamageModel } from './damage.js';
 import { DEG, FPM, G, KT, approach, clamp } from './units.js';
 
 // 6-DOF rigid-body flight model.
@@ -40,11 +41,12 @@ export class FlightModel {
     this.derived = deriveAero(spec);
     // Calibrate the stall blend per flap stage so the CL peak matches the stall speeds in the data.
     this.derived.stages.forEach((st) => calibrateStall(st, this.derived.clAlpha));
-    this.gear = new LandingGear(spec.gear, spec.strike, spec.mass.ref);
+    this.gear = new LandingGear(spec.gear, bodyPoints(spec), spec.mass.ref, spec.inertia);
     this.engines = spec.engines.positions.map((p) => new Engine(spec.engines.spec, p));
     this.fcs = new FlightControlSystem(spec);
     this.sys = new AircraftSystems(spec);
     this.special = new SpecialSystems(spec); // the switches only this type has (see special.js)
+    this.airframe = null; // what is broken (see damage.js); made once the state below exists
     this.crossfeed = false; // fuel crossfeed valve: any tank may feed any engine
     this.assist = 'light';
 
@@ -82,6 +84,7 @@ export class FlightModel {
     this.stallWarning = false;
     this.refCg = spec.cg.ref;
     this.damageEnabled = true; // false: overspeed, over-g, hard landings and scrapes do not destroy the aircraft
+    this.airframe = new DamageModel(spec, this);
     this.reset({ mode: 'runway' });
   }
 
@@ -131,7 +134,7 @@ export class FlightModel {
     }
   }
 
-  crashWith(reason) { if (!this.crashed) this.#crash(reason); }
+  crashWith(reason, extra) { if (!this.crashed) this.#crash(reason, extra); }
 
   /**
    * Instantaneous impulse `J` (N s, world axes) applied `r` metres from the CG (world axes), e.g. a fence panel torn
@@ -173,6 +176,7 @@ export class FlightModel {
     this.crashed = null;
     this.fuel = init.fuel ?? spec.mass.fuelStart;
     this.damage = { overspeed: 0, overG: 0, landing: 0, scrape: 0 };
+    this.airframe.reset();
     this.strikeReported = false;
     this.nzPeak = 1;
     this.w.set(0, 0, 0);
@@ -326,7 +330,7 @@ export class FlightModel {
     air.cd = a.cd0 + flap.cd + a.gearCd * gear
       + a.speedbrakeCd * this.surfaces.speedbrake
       + this.derived.inducedK * sp.cdiK * air.cl * air.cl * ge.inducedFactor / (sp.clK > 1 ? sp.clK : 1)
-      + waveDrag(air.mach - sp.mcrit, a) * sp.waveK + sp.cd
+      + waveDrag(air.mach - sp.mcrit, a) * sp.waveK + sp.cd + (this.airframe?.cd ?? 0)
       + _cl.separation * 1.1 * Math.sin(air.alpha) ** 2
       + 0.5 * air.beta * air.beta;
     return air;
@@ -477,7 +481,7 @@ export class FlightModel {
       const M = qbar * S * cbar * cm;
       // Roll (right wing down positive). Stalled wings lose roll damping (autorotation).
       const cl = a.clBeta * air.beta + a.clp * (1 - 1.5 * sep) * pHat + a.clr * rHat
-        + a.clDa * ailFrac * (ctl.aileron * DEG) * (1 - 0.65 * sep) + a.clDr * rudFrac * (ctl.rudder * DEG) * tailRatio;
+        + a.clDa * ailFrac * (ctl.aileron * DEG) * (1 - 0.65 * sep) + a.clDr * rudFrac * (ctl.rudder * DEG) * tailRatio + this.airframe.roll;
       const Lroll = qbar * S * b * cl;
       // Yaw (nose right positive).
       const cn = a.cnBeta * air.beta + a.cnr * rHat + a.cnDr * rudFrac * (ctl.rudder * DEG) * tailRatio
@@ -560,16 +564,6 @@ export class FlightModel {
     const dmg = this.damage;
     this.nzPeak = Math.max(this.nzPeak, air.nz);
 
-    const overspeed = air.ias / (lim.vne * KT);
-    const vulnerable = this.damageEnabled;
-    if (vulnerable && (overspeed > 1 || (lim.mmo && air.mach > lim.mmo))) {
-      dmg.overspeed += dt * Math.max(overspeed - 1, air.mach - (lim.mmo ?? 99)) * 2.5 + (overspeed > 1.2 ? 1 : 0);
-    }
-    if (dmg.overspeed >= 1) return this.#crash('Structural failure: overspeed');
-    if (vulnerable && (air.nz > lim.nzPos * 1.45 || air.nz < lim.nzNeg * 3.2)) { // negative g is very forgiving: the pilot has to try hard to break the airframe
-      return this.#crash(air.nz > 0 ? 'Structural failure: wing overload' : 'Structural failure: negative g overload');
-    }
-
     const td = this.gear.touchdown;
     if (td && !td.handled) {
       td.handled = true;
@@ -577,30 +571,27 @@ export class FlightModel {
       td.fpm = sink / FPM;
       td.grade = gradeLanding(sink, lim);
       this.events.push({ type: 'touchdown', ...td });
-      if (vulnerable && sink > (this.special.on.brs ? 10 : lim.crashLanding)) return this.#crash(`Crashed on landing (${Math.round(td.fpm)} ft/min)`);
-      if (sink > lim.hardLanding) dmg.landing = Math.min(1, dmg.landing + 0.5);
+      if (sink > lim.hardLanding && this.damageEnabled) dmg.landing = Math.min(1, dmg.landing + 0.35);
     }
     const strike = this.gear.strike;
     // Any touch of open water ends the flight, before the airframe checks that describe hard ground.
     if ((this.gear.weightOnWheels || this.gear.strikeLoad > 0) && this.world.isWater?.(this.pos.x, this.pos.z)) {
-      return this.#crash(Math.abs(this.vel.y) > 6 || this.vel.length() > 60 ? 'Crashed into the water' : 'Ditched in the water');
+      // A calm, flat touch at low speed is a ditching people get out of; anything else breaks up.
+      const v = this.vel.length(); const flat = Math.abs(this.#bank()) < 0.22 && this.#pitch() > -0.05; const calm = -this.vel.y < this.airframe.data.fatal * 0.6 && v < this.spec.speeds.vapp * KT * 1.35 && flat && this.gear.extension < 0.5;
+      return calm ? this.#crash('Ditched in the water', { survived: true, water: true, hurt: -this.vel.y > 2.5, repair: 0.8 }) : this.#crash(v > 45 || -this.vel.y > 5 ? 'Crashed into the water' : 'Sank after hitting the water', { water: true });
     }
     if (strike) {
-      const horizontal = Math.hypot(this.vel.x, this.vel.z);
       if (!this.strikeReported) {
         this.strikeReported = true;
         this.events.push({ type: 'strike', where: 'airframe' });
       }
-      // A hard impact destroys the aircraft; a scrape (tail strike, belly slide) builds up damage over time.
-      if (strike.sink > (this.special.on.brs ? 10 : 6) || (vulnerable && strike.load > 30 * this.mass * G)) {
-        return this.#crash('Crashed: airframe struck the ground');
-      }
-      dmg.scrape = (dmg.scrape ?? 0) + dt * (strike.load / (this.mass * G)) * Math.min(horizontal / 40, 1.5) * 0.35;
-      if (vulnerable && dmg.scrape >= 1) return this.#crash('Airframe destroyed by ground scraping');
       this.gear.strike = null;
     } else if (this.gear.strikeLoad === 0) {
       this.strikeReported = false;
     }
+    const end = this.airframe.check(dt, air);
+    if (this.crashed) return;
+    if (end) return this.#crash(end);
     if (this.pos.y < this.world.groundHeight(this.pos.x, this.pos.z) - 2) {
       return this.#crash('Crashed into terrain');
     }
@@ -613,9 +604,10 @@ export class FlightModel {
     this.stallWarning = !wingless && air.alpha > 0.88 * air.alphaStall && air.tas > 8 && !this.gear.weightOnWheels;
   }
 
-  #crash(reason) {
-    this.crashed = { reason, time: this.time };
-    this.events.push({ type: 'crash', reason });
+  /** extra: { survived, hurt, burning, repair, water }. Without it the aircraft is destroyed. */
+  #crash(reason, extra = {}) {
+    this.crashed = { reason, time: this.time, survived: false, repair: 1, agl: this.agl, ...extra };
+    this.events.push({ type: 'crash', ...this.crashed });
     this.engines.forEach((e) => { e.thrust = 0; });
   }
 
@@ -656,11 +648,19 @@ export class FlightModel {
       overspeed: air.ias > this.spec.limits.vne * KT * 0.98,
       parkingBrake: this.controls.parkingBrake, trim: this.controls.trim,
       speedbrake: this.surfaces.speedbrake, afterburner: Math.max(0, ...this.engines.map((e) => e.afterburner)),
-      powered: this.sys.powered, failures: this.sys.describe(this), apuSpool: this.sys.apu.spool, dumping: this.sys.dumping, crossfeed: this.crossfeed,
+      powered: this.sys.powered, failures: this.sys.describe(this), damage: this.airframe, apuSpool: this.sys.apu.spool, dumping: this.sys.dumping, crossfeed: this.crossfeed,
       special: this.special, skinC: this.special.skinT - 273, qbar: air.qbar, sigma: air.sigma,
       crashed: this.crashed, fuelFlow: this.engines.reduce((s, e) => s + e.fuelFlow, 0),
     };
   }
+}
+
+/** The data lists the corners that touch first. A long fuselage also needs something to rest on at both ends. */
+function bodyPoints(spec) {
+  const L = spec.geometry.length; const list = [...(spec.strike ?? [])]; const mid = list.filter((p) => Math.abs(p.z) < 0.3); const low = Math.min(...mid.map((p) => p.y)); const reach = spec.gear.nose.x;
+  if (!mid.some((p) => p.x > L * 0.2)) list.push({ x: Math.max(reach * 0.95, L * 0.3), y: Math.max(low * 0.72, spec.gear.nose.y * 0.7), z: 0 });
+  if (!mid.some((p) => p.x < -L * 0.15)) list.push({ x: -L * 0.38, y: low * 0.3, z: 0 });
+  return list;
 }
 
 function gradeLanding(sink, lim) {

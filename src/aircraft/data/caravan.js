@@ -41,7 +41,7 @@ export default {
     { x: -5.9, y: 0.0, z: 0 }, // tail
     { x: -0.3, y: 1.0, z: -7.9 }, { x: -0.3, y: 1.0, z: 7.9 }, // wing tips
     { x: 0.2, y: -0.95, z: 0 }, // belly pod
-    { x: 4.1, y: -1.3, z: 0 }, // propeller tip
+    { x: 4.1, y: -1.18, z: 0 }, // propeller tip
   ],
 
   engines: {

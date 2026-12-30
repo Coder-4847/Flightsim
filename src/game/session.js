@@ -207,8 +207,19 @@ export class FlightSession {
     const ts = this.paused ? 1 : this.controls.time.scale;
     if (!this.paused) for (let i = 0; i < ts; i++) this.atc?.update(Math.min(frameDt, 0.25));
     this.flightScene.update(dt * ts, this.flightScene.camera.position, this.windAtCamera, this.model.vel);
+    this.#lens();
     this.flightScene.render();
   }
+
+  /** Tell the image pipeline what to keep sharp (the followed aircraft) and where the exhaust is hot. */
+  #lens() {
+    const post = this.flightScene.post;
+    const follow = this.cameras.mode === 'tower' || this.crashFx?.active ? 0 : this.flightScene.camera.position.distanceTo(this.view.root.position) + this.spec().geometry.length * 0.8;
+    post.near.set(follow, follow * 1.8 + 1);
+    post.haze = this.crashFx?.active ? [] : this.view.exhausts(this.model);
+  }
+
+  spec() { return this.model.spec; }
 
   /** Positions of other aircraft near the player, for the map. */
   collectTraffic() {

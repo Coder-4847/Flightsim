@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../util/noise.js';
 import { ATMO_GLSL, atmosphere } from './atmosphere.js';
+import { SKY_GLSL } from './skyMap.js';
 
 // Sky, sun/moon, stars, ambient light and fog, driven by the time of day. Weather (clouds,
 // precipitation) is layered on top by weather.js and adjusts visibility and light through here.
@@ -67,6 +68,7 @@ export class Environment {
         }`,
       fragmentShader: `
         ${ATMO_GLSL}
+        ${SKY_GLSL}
         uniform vec3 moonDir; uniform float night; uniform float overcast; uniform float uTime;
         varying vec3 vDir;
         float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -74,27 +76,45 @@ export class Environment {
         float n2(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
         void main() {
           vec3 d = normalize(vDir);
-          vec3 col = atmoSky(d);
+          vec3 col = skyRadiance(vec3(d.x, max(d.y, 0.0), d.z));
           float s = max(dot(d, uAtmoSunDir), 0.0);
           // Sun disc and a tight corona (the broad glow is part of atmoSky).
           col += uAtmoSunCol * (smoothstep(0.99994, 0.99998, s) * 40.0 + pow(s, 1500.0) * 4.0) * (1.0 - overcast * 0.9) * uAtmoFog.w;
           // Thin high cirrus streaks, drifting slowly; they thicken a little around the sun.
-          if (d.y > 0.02 && overcast < 0.9) {
+          if (d.y > 0.02 && overcast < 0.9 && uHdrMix < 0.99) {
             vec2 p = d.xz / (d.y + 0.12);
             vec2 q = vec2(p.x * 0.55 + uTime * 0.004, p.y * 2.4);
             float c = n2(q * 3.0) * 0.55 + n2(q * 7.0 + 4.0) * 0.3 + n2(q * 17.0 + 9.0) * 0.15;
             float cirrus = smoothstep(0.52, 0.86, c) * smoothstep(0.02, 0.35, d.y) * 0.5 * (1.0 - overcast);
             vec3 cc = mix(atmoSky(vec3(d.x, 0.0, d.z)) * 1.1 + 0.04, uAtmoSunCol * 0.8 + 0.25, 0.35 + 0.4 * pow(s, 4.0));
-            col = mix(col, cc * (1.0 - night * 0.9), cirrus);
+            col = mix(col, cc * (1.0 - night * 0.9), cirrus * (1.0 - uHdrMix));
           }
           // Moon disc and stars fade in at night, and are hidden under cloud.
           float m = max(dot(d, moonDir), 0.0);
           col += vec3(0.85, 0.9, 1.0) * smoothstep(0.9993, 0.9996, m) * night * (1.0 - overcast);
-          vec3 cell = floor(d * 260.0);
-          float star = step(0.9965, hash(cell)) * smoothstep(0.02, 0.35, d.y);
-          col += vec3(star) * night * (1.0 - overcast) * (0.5 + 0.5 * hash(cell + 3.0));
+          if (night > 0.01) {
+            float sky = night * (1.0 - overcast) * smoothstep(0.0, 0.3, d.y);
+            // Two star layers of round points with varied brightness and colour, plus the Milky Way.
+            for (int k = 0; k < 2; k++) {
+              vec3 q = d * (k == 0 ? 170.0 : 320.0);
+              vec3 cell = floor(q);
+              float r = hash(cell + float(k) * 7.0);
+              if (r > (k == 0 ? 0.992 : 0.985)) {
+                vec3 c = cell + 0.3 + 0.4 * vec3(hash(cell + 1.0), hash(cell + 2.0), hash(cell + 3.0));
+                float pt = smoothstep(0.34, 0.0, length(q - c));
+                float mag = pow(hash(cell + 5.0), 5.0) * 3.0 + 0.25;
+                float tw = 0.8 + 0.2 * sin(uTime * (2.0 + 4.0 * r) + r * 900.0);
+                col += pt * mag * tw * sky * mix(vec3(0.7, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash(cell + 9.0)) * (k == 0 ? 1.0 : 0.5);
+              }
+            }
+            float band = exp(-pow(dot(d, normalize(vec3(0.62, 0.42, -0.66))) * 3.6, 2.0));
+            vec2 mp = vec2(atan(d.z, d.x) * 5.0, d.y * 6.0);
+            float mw = n2(mp) * 0.5 + n2(mp * 2.7) * 0.3 + n2(mp * 7.0) * 0.2;
+            col += vec3(0.022, 0.026, 0.04) * band * smoothstep(0.25, 0.8, mw) * sky;
+          }
           if (d.y < 0.0) col = atmoSky(vec3(d.x, 0.0, d.z)) * 0.93;
-          col = mix(col, uAtmoHorizon * 0.9 + vec3(0.03), overcast * 0.85);
+          col = mix(col, uAtmoHorizon * 0.9 + vec3(0.03), overcast * 0.85 * (1.0 - uHdrMix));
+          col += (h2(gl_FragCoord.xy) - 0.5) * 0.004; // hides banding in smooth gradients
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -105,6 +125,12 @@ export class Environment {
     this.sky.frustumCulled = false;
     scene.add(this.sky);
     this.setHour(12);
+  }
+
+  /** Share the photographic sky's uniforms with the dome (skyMap.js). */
+  attachSky(skyMap) {
+    Object.assign(this.skyMaterial.uniforms, skyMap.uniforms);
+    this.skyMaterial.needsUpdate = true;
   }
 
   /** Sun direction (east +X, north -Z) from the hour of day. */
@@ -175,7 +201,8 @@ export class Environment {
     this.sun.position.copy(target).addScaledVector(this.lightDir, 1000);
     this.hemi.color.copy(this.zenith).lerp(WHITE, 0.35);
     this.hemi.groundColor.copy(GROUND_TINT).multiplyScalar(0.25 + 0.75 * dayAmt);
-    this.hemiBase = 0.1 + dayAmt * (1.0 - 0.45 * this.cloudDim) + this.night * 0.06;
+    const lowSun = smoothstep(-8, 2, el) * (1 - smoothstep(4, 16, el));
+    this.hemiBase = 0.1 + dayAmt * (1.0 - 0.45 * this.cloudDim) + this.night * 0.06 + lowSun * 1.3;
     this.hemi.intensity = this.hemiBase * this.hemiScale;
 
     // Fog follows the horizon colour (the shader recomputes it per direction; this is the fallback).

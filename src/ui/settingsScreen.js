@@ -2,17 +2,23 @@ import { h } from './dom.js';
 import { SETTINGS_SCHEMA } from '../storage/settings.js';
 import { ACTIONS, CATEGORIES, labelFor, prettyKey } from '../storage/keybinds.js';
 import { clearAll } from '../storage/store.js';
+import { detectPreset, gpuLabel } from '../scene/graphics.js';
 
 const SLOTS = 2; // primary + secondary keyboard binding per action
 
 export function createSettingsScreen({ settings, bindings, input, onBack, onPilots }) {
   // ---- generated controls ---------------------------------------------------
+  // Controls repaint when a setting changes elsewhere (a preset writes a dozen of them).
+  const painters = new Map();
+  settings.on('change', ({ key }) => { painters.get(key)?.(); paintGraphics(); });
+
   function controlFor(key, spec) {
     if (spec.type === 'bool') {
       const box = h('input', {
         type: 'checkbox', checked: settings.get(key),
         onchange: () => settings.set(key, box.checked),
       });
+      painters.set(key, () => { box.checked = settings.get(key); });
       return h('label.switch', box, h('span.switch-track'));
     }
     if (spec.type === 'options') {
@@ -26,6 +32,7 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
         }, text));
       }
       paint();
+      painters.set(key, paint);
       return group;
     }
     // range
@@ -37,12 +44,14 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
         readout.textContent = spec.format(settings.get(key));
       },
     });
+    painters.set(key, () => { slider.value = settings.get(key); readout.textContent = spec.format(settings.get(key)); });
     return h('div.range', slider, readout);
   }
 
   const TABS = [
+    { id: 'graphics', label: 'Graphics', sections: ['Graphics', 'Resolution and frame rate', 'Sky and weather', 'Lighting', 'World detail', 'Camera effects', 'Picture'] },
     { id: 'gameplay', label: 'Gameplay', sections: ['Game', 'Game systems'] },
-    { id: 'display', label: 'Display', sections: ['Display'] },
+    { id: 'display', label: 'HUD', sections: ['Display'] },
     { id: 'audio', label: 'Audio', sections: ['Audio'] },
     { id: 'controls', label: 'Controls', sections: ['Touch controls', 'Controller'] },
     { id: 'access', label: 'Accessibility', sections: ['Accessibility'] },
@@ -52,13 +61,22 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
   for (const [key, spec] of Object.entries(SETTINGS_SCHEMA)) {
     if (!sectionRows.has(spec.section)) sectionRows.set(spec.section, []);
     sectionRows.get(spec.section).push(
-      h('div.row', { dataset: { setting: key } },
-        h('div.row-label', h('span', spec.label), spec.hint && h('small', spec.hint)),
+      h('div.row', { dataset: { setting: key, ...(spec.post ? { post: '1' } : {}) } },
+        h('div.row-label', h('span', spec.label, spec.post && h('i.post-dot', { title: 'Needs post-processing' }), spec.cost && h(`em.cost.${spec.cost}`, `${{ low: 'Low', medium: 'Medium', high: 'High' }[spec.cost]} GPU cost`)), spec.hint && h('small', spec.hint)),
         controlFor(key, spec),
       ),
     );
   }
   const sectionEl = (title) => h('section.group', h('h3', title), sectionRows.get(title));
+
+  // Graphics header: the chip, the preset Auto would choose, and a live frame rate while flying.
+  const fpsOut = h('b', '\u2013');
+  const gpuInfo = h('div.gpu-card', h('div', h('small', 'Graphics chip'), h('b', gpuLabel())), h('div', h('small', 'Recommended preset'), h('b', detectPreset().replace(/^./, (c) => c.toUpperCase()))), h('div', h('small', 'Frame rate now'), fpsOut));
+  function paintGraphics() {
+    const post = settings.get('gfx_post');
+    for (const rows of sectionRows.values()) for (const r of rows) if (r.dataset.post) r.classList.toggle('muted', !post);
+  }
+  paintGraphics();
 
   // ---- key bindings -------------------------------------------------------
   const notice = h('p.notice', { role: 'status' });
@@ -212,13 +230,14 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
 
   const body = h('div.settings-body', { tabIndex: -1 });
   const tabBar = h('nav.settings-tabs', { role: 'tablist', 'aria-label': 'Settings sections' });
-  let current = 'gameplay';
+  let current = 'graphics';
   function showTab(id) {
     if (capturing) stopCapture();
     current = id;
     tabBar.querySelectorAll('button').forEach((b) => { const on = b.dataset.tab === id; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
     const tab = TABS.find((t) => t.id === id);
     const content = tab.sections.map(sectionEl);
+    if (id === 'graphics') content.unshift(gpuInfo);
     if (id === 'controls') content.push(controls);
     if (id === 'data') content.push(dataGroup);
     body.replaceChildren(...content);
@@ -237,7 +256,8 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
       h('div.settings-layout', tabBar, body),
     ),
   );
-  showTab('gameplay');
+  showTab('graphics');
+  el.setFps = (v) => { fpsOut.textContent = v ? `${Math.round(v)} fps` : '\u2013'; };
   el.showTab = showTab;
   // Esc closes settings. Listens on window (not the panel) because re-rendering
   // the binding table drops focus. Registered after Input's own listener, so on

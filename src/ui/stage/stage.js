@@ -32,7 +32,7 @@ export function createStage({ settings, liveryFor }) {
   let cooldown = 2;
   let w = 0; let h = 0;
 
-  function maxRatio() { return { low: 1, medium: 1.25, high: 1.75, auto: 1.5 }[quality()] ?? 1.5; }
+  function maxRatio() { return { potato: 0.75, low: 1, medium: 1.25, high: 1.75, ultra: 2, auto: 1.5 }[quality()] ?? 1.5; }
   function applySize(force = false) {
     const cw = canvas.clientWidth || window.innerWidth;
     const ch = canvas.clientHeight || window.innerHeight;

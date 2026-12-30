@@ -12,11 +12,15 @@ import { Weather } from './weather.js';
 import { installAtmosphere } from './atmosphere.js';
 import { ShadowRig, enableShadows } from './shadows.js';
 import { SkyEnvironment } from './skyEnv.js';
+import { SkyMap } from './skyMap.js';
+import { VolumetricClouds } from './clouds.js';
+import { PostPipeline } from './postfx.js';
+import { wetness } from '../world/airport/materials.js';
 
 // The 3D world: renderer, camera, environment, and the currently loaded map (terrain and
 // everything placed on it). The flight session owns the aircraft and cameras.
 
-const QUALITY_PIXEL_RATIO = { auto: 2, low: 1, medium: 1.5, high: 2 };
+const DENSITY = { low: 0.5, medium: 0.75, high: 1, ultra: 1.35 };
 const ZERO_WIND = new THREE.Vector3();
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
@@ -25,15 +29,25 @@ export class FlightScene {
     this.canvas = canvas;
     // A logarithmic depth buffer keeps runway markings and distant terrain free of z-fighting
     // across a 100+ km view distance.
-    installAtmosphere();
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+    // Anti-aliasing happens in the post pipeline, so the canvas itself needs none.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+    installAtmosphere(this.renderer);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
+    // Texture filtering: every texture asks for its own level, capped here by the setting.
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.anisotropy = maxAniso;
+    this.renderer.capabilities.getMaxAnisotropy = () => Math.min(maxAniso, this.anisotropy);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.5, 160000);
     this.camera.position.set(0, 60, 400);
     this.env = new Environment(this.scene);
-    this.weather = new Weather(this.scene, this.env);
+    this.skyMap = new SkyMap(this.renderer, this.env);
+    this.env.attachSky(this.skyMap);
+    this.clouds = new VolumetricClouds(this.renderer, this.env);
+    this.weather = new Weather(this.scene, this.env, this.clouds);
+    this.post = new PostPipeline(this.renderer);
+    this.postOn = false;
     this.shadows = new ShadowRig(this.renderer, this.env);
     this.skyEnv = new SkyEnvironment(this.renderer, this.scene, this.env);
     this.frameCount = 0;
@@ -44,7 +58,8 @@ export class FlightScene {
     this.terrain = null;
     this.built = false;
     this.renderScale = 1;
-    this.setQuality('auto');
+    this.gfx = { renderScale: 1 };
+    this.qualityScale = 1;
     this.resize();
   }
 
@@ -109,15 +124,29 @@ export class FlightScene {
     this.built = false;
   }
 
-  setQuality(level) {
-    this.quality = level;
-    this.shadows?.setQuality(level);
-    this.qualityScale = { low: 0.5, medium: 0.75, high: 1, auto: 0.85 }[level] ?? 0.85;
-    this.renderScale = 1;
+  /** Apply the `gfx_*` settings (keys without the prefix, see scene/graphics.js). */
+  setGraphics(g) {
+    this.gfx = g;
+    this.shadows.setQuality(g.shadows);
+    this.skyMap.setPhoto(g.sky === 'photo');
+    this.qualityScale = DENSITY[g.density] ?? 1;
+    this.anisotropy = Number(g.filtering) || 1;
+    this.postOn = !!g.post && this.post.supported;
+    const vol = this.postOn && g.clouds !== 'simple';
+    this.clouds.setQuality(vol ? g.clouds : 'off');
+    this.clouds.setShadows(g.cloudShadows);
+    this.weather.setVolumetric(vol);
+    Object.assign(this.post.opts, {
+      samples: { msaa2: 2, msaa4: 4 }[g.aa] ?? 0, fxaa: g.aa !== 'off', ao: g.ao, ssr: g.reflections, rays: g.godRays, flare: g.lensFlare, haze: g.heatHaze,
+      bloom: g.bloom ? g.bloomAmount : 0, motionBlur: g.motionBlur ? g.motionBlurAmount : 0,
+      vignette: g.vignette, grain: g.grain, fringe: g.fringe, look: g.look, brightness: g.brightness, sharpen: g.sharpen,
+    });
+    this.renderer.toneMappingExposure = 0.95 * g.brightness;
+    if (!this.postOn) this.post.free();
     this.#applyRatio();
   }
 
-  /** Dynamic resolution (Auto quality): scales the pixel ratio between about 0.55 and 1 of its maximum. */
+  /** Dynamic resolution: scales the render resolution between about 0.55 and 1 of the chosen one. */
   setRenderScale(scale) {
     if (Math.abs(scale - this.renderScale) < 0.001) return;
     this.renderScale = scale;
@@ -125,9 +154,12 @@ export class FlightScene {
   }
 
   #applyRatio() {
-    const max = QUALITY_PIXEL_RATIO[this.quality] ?? 1.5;
-    this.renderer.setPixelRatio(Math.max(0.5, Math.min(window.devicePixelRatio || 1, max) * (this.renderScale ?? 1)));
-    this.resize();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = (this.gfx.renderScale ?? 1) * (this.renderScale ?? 1);
+    // With the pipeline the canvas stays at full resolution and only the world is scaled.
+    const ratio = this.postOn ? dpr : Math.max(0.35, dpr * scale);
+    this.post.opts.scale = scale;
+    if (Math.abs(this.renderer.getPixelRatio() - ratio) > 0.001) { this.renderer.setPixelRatio(ratio); this.resize(); }
   }
 
   resize() {
@@ -148,6 +180,9 @@ export class FlightScene {
     this.clock += dt;
     this.frameCount++;
     this.env.update(dt, cameraPosition);
+    this.dt = dt;
+    this.skyMap.update(dt);
+    this.clouds.prepare(dt, this.camera, wind ?? ZERO_WIND);
     this.weather.update(dt, this.camera, velocity ?? ZERO_WIND, wind ?? ZERO_WIND);
     this.terrain?.update(cameraPosition);
     this.airports?.update(cameraPosition, wind ?? ZERO_WIND, dt);
@@ -162,11 +197,12 @@ export class FlightScene {
       const snap = this.mapFrames++ < 40;
       const k = snap ? 1 : 1 - Math.exp(-dt * (wetT > u.uWet.value ? 0.05 : 0.01));
       u.uWet.value += (wetT - u.uWet.value) * k;
+      wetness.value = u.uWet.value;
       u.uSnowCover.value += (snowT - u.uSnowCover.value) * (snap ? 1 : 1 - Math.exp(-dt * 0.02));
     }
     if (this.map && (this.frameCount & 15) === 1) this.#shadowScan();
     if (this.map) this.shadows.update(this.camera, this.map.hf.height(cameraPosition.x, cameraPosition.z));
-    this.skyEnv.update(this.clock);
+    this.skyEnv.update(this.clock, this.clouds.enabled ? this.clouds.reflVersion : 0);
   }
 
   /** Flag the meshes of newly built airports, traffic and the aircraft as shadow casters/receivers. */
@@ -187,6 +223,8 @@ export class FlightScene {
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    if (!this.postOn) { this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.camera); return; }
+    const c = this.canvas;
+    this.post.render(this.scene, this.camera, this.clouds, this.env, this.dt ?? 0, c.width, c.height);
   }
 }

@@ -22,8 +22,6 @@ uniform float uSnowLine;
 uniform float uNight;
 uniform float uWet;
 uniform float uSnowCover;
-uniform sampler2D uCloudShade;
-uniform vec4 uCloudBox;
 varying vec3 vWPos;
 varying vec3 vWN;
 ${FIELD_GLSL}
@@ -422,8 +420,6 @@ const FRAGMENT_COLOR = /* glsl */ `
 
 export function createTerrainMaterial(zones, biome, snowLine = 99999) {
   const noise = getNoiseTexture();
-  const cloudShade = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
-  cloudShade.needsUpdate = true;
   const uniforms = {
     uZone: { value: zones.zone },
     uZone2: { value: zones.zone2 },
@@ -434,8 +430,6 @@ export function createTerrainMaterial(zones, biome, snowLine = 99999) {
     uNight: { value: 0 },
     uWet: { value: 0 },
     uSnowCover: { value: 0 },
-    uCloudShade: { value: cloudShade },
-    uCloudBox: { value: new THREE.Vector4(0, 0, 1, 1) },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: false });
   material.onBeforeCompile = (shader) => {
@@ -455,6 +449,5 @@ export function createTerrainMaterial(zones, biome, snowLine = 99999) {
     applyAtmosphere(shader);
   };
   material.userData.uniforms = uniforms;
-  material.userData.dispose = () => { cloudShade.dispose(); };
   return material;
 }

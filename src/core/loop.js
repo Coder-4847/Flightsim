@@ -14,11 +14,13 @@ export class GameLoop {
     this.accumulator = 0;
     this.last = 0;
     this.running = false;
+    this.fpsCap = 0; // frames per second, 0 = as fast as the display
   }
 
   #tick = (now) => {
     if (!this.running) return;
     requestAnimationFrame(this.#tick);
+    if (this.fpsCap && now - this.last < 1000 / this.fpsCap - 2) return;
     const frame = Math.min((now - this.last) / 1000, MAX_FRAME);
     this.last = now;
     this.onFrame?.(frame);

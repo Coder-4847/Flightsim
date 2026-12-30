@@ -18,6 +18,7 @@ export const SKY_PRESETS = {
 };
 
 const _sunV = new THREE.Vector3();
+const _grey = new THREE.Color();
 const CELL = 1100; // metres per cloud-grid cell
 const RADIUS_CELLS = 21;
 
@@ -85,7 +86,9 @@ const LOG_FRAG_PARS = '#include <common>\n#include <logdepthbuf_pars_fragment>';
 const LOG_FRAG = '#include <logdepthbuf_fragment>';
 
 export class Weather {
-  constructor(scene, env) {
+  constructor(scene, env, volume = null) {
+    this.volume = volume; // ray-marched clouds (clouds.js); the billboards below are the fallback
+    this.volumetric = false;
     this.scene = scene;
     this.env = env;
     this.preset = SKY_PRESETS.clear;
@@ -145,13 +148,13 @@ export class Weather {
           float tile = floor(vShade);
           float sh = fract(vShade);
           float a0 = puff(vUv, tile).a;
-          float a = a0 * smoothstep(120.0, 700.0, vDist) * (1.0 - smoothstep(uFade * 0.7, uFade, vDist));
+          float a = smoothstep(0.04, 0.9, a0) * smoothstep(120.0, 700.0, vDist) * (1.0 - smoothstep(uFade * 0.7, uFade, vDist));
           if (a < 0.01) discard;
           // Self shadowing: more cloud towards the sun means this texel is shaded.
           vec2 L = uSunScreen * 0.08;
           float aS = puff(vUv + L, tile).a;
           float aS2 = puff(vUv + L * 2.4, tile).a;
-          float lit = clamp(0.8 + (a0 - aS) * 0.7 + (a0 - aS2) * 0.3, 0.2, 1.1);
+          float lit = clamp(0.84 + (a0 - aS) * 0.22 + (a0 - aS2) * 0.16, 0.3, 1.1);
           lit *= 0.72 + 0.38 * vUv.y + sh * 0.1;
           float back = uBack;
           lit *= mix(1.0, 0.6, back);
@@ -299,11 +302,19 @@ export class Weather {
     this.setSky('clear');
   }
 
+  /** Use the ray-marched clouds instead of the billboards and the flat deck. */
+  setVolumetric(on) {
+    if (this.volumetric === on) return;
+    this.volumetric = on;
+    this.setSky(this.presetId);
+  }
+
   /** Cloud heights are measured from this MSL height (use the airport elevation). */
   setReference(h) {
     this.groundRef = h;
     this.env.setGroundReference(h);
     this.lastCell.x = 1e9;
+    this.volume?.setWeather(this.presetId, h + this.preset.base);
   }
 
   setSky(id) {
@@ -314,7 +325,9 @@ export class Weather {
     this.env.setFogHeight(p.fogGround > 0 ? 380 : p.visibility < 10000 ? 1800 : 2800);
     this.env.setVisibility(p.visibility);
     this.env.setCloudDim(p.dim);
-    this.deck.visible = p.deck > 0;
+    this.deck.visible = p.deck > 0 && !this.volumetric;
+    this.clouds.visible = !this.volumetric;
+    this.volume?.setWeather(this.presetId, this.groundRef + p.base);
     this.deckUniforms.uCover.value = p.deck;
     this.deckUniforms.uDeckY.value = this.groundRef + p.base;
     this.rainLines.visible = p.precip === 'rain';
@@ -383,7 +396,7 @@ export class Weather {
     this.time += dt;
     const cam = camera.position;
     const p = this.preset;
-    if (Math.abs(cam.x / CELL - this.lastCell.x) > 0.5 || Math.abs(cam.z / CELL - this.lastCell.z) > 0.5) {
+    if (!this.volumetric && (Math.abs(cam.x / CELL - this.lastCell.x) > 0.5 || Math.abs(cam.z / CELL - this.lastCell.z) > 0.5)) {
       this.lastCell.x = cam.x / CELL;
       this.lastCell.z = cam.z / CELL;
       this.#rebuild(cam);
@@ -391,6 +404,7 @@ export class Weather {
     // Cloud colours follow the sky.
     const cu = this.cloudUniforms;
     cu.uSunColor.value.copy(this.env.sun.color).multiplyScalar(Math.min(1, this.env.sun.intensity / 2.6) * 0.95 + 0.05).lerp(this.env.horizon, 0.25);
+    { const c = cu.uSunColor.value; const y = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; c.lerp(_grey.setRGB(y, y, y), 0.6 * this.env.dayAmt); } // white by day, tinted at dusk
     cu.uAmbient.value.copy(this.env.horizon).multiplyScalar(0.85 * (0.25 + 0.75 * Math.min(1, this.env.sun.intensity / 2.2))).lerp(this.env.zenith, 0.1);
     cu.uFogColor.value.copy(this.env.fogTint);
     cu.uFogFar.value = this.env.scene.fog.far;
@@ -419,7 +433,7 @@ export class Weather {
       if (cam.y > y0 && cam.y < y1) inside = Math.min(smoothstep(y0, y0 + 60, cam.y), smoothstep(y1, y1 - 120, cam.y));
     }
     let puff = 0;
-    for (const c of this.clusters) {
+    for (const c of this.volumetric ? [] : this.clusters) {
       const dx = cam.x - c.x;
       const dz = cam.z - c.z;
       if (dx * dx + dz * dz > c.size * c.size) continue;
@@ -431,9 +445,17 @@ export class Weather {
     // Ground fog: visibility collapses close to the surface.
     // (the ground-fog preset uses a thin haze layer: see Environment.setFogHeight)
     let vis = this.baseVisibility;
-    vis = vis + (260 - vis) * this.inCloud;
+    if (!this.volumetric) vis = vis + (260 - vis) * this.inCloud; // ray-marched clouds hide the view by themselves
     // A puff costs at most 40% of the visibility and never takes it below 6 km (unless the weather itself is worse).
     vis = Math.max(Math.min(vis, 6000), vis * (1 - 0.4 * this.inPuff));
+    if (this.volumetric && p.deck > 0.5) {
+      // Climbing out of the top of a solid layer: clear air, full sun and a blue sky above the cloud sea.
+      const [y0, y1] = this.volume.layer;
+      const above = smoothstep(y0 + (y1 - y0) * 0.7, y1 + 250, cam.y);
+      vis += (55000 - vis) * above;
+      const dim = p.dim * (1 - above);
+      if (Math.abs(dim - this.env.cloudDim) > 0.004 || (above === 1 && this.env.cloudDim > 0)) this.env.setCloudDim(dim);
+    }
     this.env.setVisibility(Math.max(120, vis));
     this.currentVisibility = vis;
 
@@ -445,7 +467,7 @@ export class Weather {
       const fall = p.precip === 'snow' ? 1.6 : 9;
       u.uRel.value.set(wind.x - camVel.x, -fall + wind.y - camVel.y, wind.z - camVel.z);
       u.uPix.value = camera.userData.pixelScale ?? 1;
-      const under = cam.y < this.groundRef + p.base + p.thickness ? 1 : 0.1;
+      const under = cam.y < (this.volumetric ? this.volume.layer[1] : this.groundRef + p.base + p.thickness) ? 1 : 0;
       u.uAlpha.value = (p.precip === 'snow' ? 0.9 : 0.5 * (0.4 + p.rate * 0.6)) * under;
     }
 

@@ -29,7 +29,7 @@ export class SkyEnvironment {
           varying vec3 vDir;
           void main() {
             vec3 d = normalize(vDir);
-            vec3 col = atmoSky(vec3(d.x, max(d.y, 0.0), d.z));
+            vec3 col = atmoReflect(vec3(d.x, max(d.y, 0.0), d.z)); // sky map with the current clouds
             // Ground: lit by the sun in proportion to how much sky and sun there is.
             float lit = max(uAtmoSunDir.y, 0.0) * 0.8 * (1.0 - uOvercast * 0.7) + 0.08;
             vec3 gcol = uGround * (lit * (0.55 + 0.45 * max(dot(d.xz, uAtmoSunDir.xz) * 0.5 + 0.5, 0.0)) + 0.06 * col);
@@ -65,9 +65,9 @@ export class SkyEnvironment {
   }
 
   /** Call every frame; regenerates the cube map when the sky changed (throttled). */
-  update(now) {
+  update(now, version = 0) {
     if (!this.enabled) return;
-    const key = this.#makeKey();
+    const key = `${this.#makeKey()},${version >> 2}`; // clouds: every few refreshes of the reflection map
     if (key === this.key && this.target) return;
     if (this.target && now - this.lastTime < 1.2) return;
     this.key = key;
@@ -78,7 +78,7 @@ export class SkyEnvironment {
     this.target?.dispose();
     this.target = rt;
     this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = this.intensity * (0.35 + 0.65 * Math.max(this.env.dayAmt, 0.25));
+    this.scene.environmentIntensity = this.intensity * (0.55 + 0.45 * this.env.dayAmt + 0.5 * Math.max(0, 1 - Math.abs(this.env.sunElevation * 57.3 - 2) / 12)) // low sun: the bright sky does most of the lighting;
     this.env.setHemiScale(0.26);
   }
 

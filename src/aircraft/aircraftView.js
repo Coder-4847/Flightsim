@@ -110,6 +110,25 @@ export class AircraftView {
     if (this.cockpitActive && this.cockpitGroup) this.cockpitGroup.update(model, t, dt);
   }
 
+  /** Hot exhaust plumes in world space for the heat-haze effect: up to two jets, none for propeller aircraft. */
+  exhausts(model) {
+    const rig = this.rigs[0];
+    const sources = rig.burners.length ? rig.burners.map((b) => b.group) : rig.fans;
+    this.plumes ??= sources.slice(0, 2).map(() => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(), radius: 0, length: 0, strength: 0 }));
+    this.plumes.forEach((p, i) => {
+      const e = model.engines[Math.min(i, model.engines.length - 1)];
+      const jet = rig.burners.length > 0;
+      const r = jet ? 0.5 : 0.8;
+      sources[i].getWorldPosition(p.pos);
+      p.dir.set(-1, 0, 0).applyQuaternion(this.root.quaternion);
+      if (!jet) p.pos.addScaledVector(p.dir, 4.5); // the fan sits at the intake; the hot core leaves at the back
+      p.radius = r;
+      p.length = (jet ? 9 : 7) * (0.5 + e.spool * 0.7 + (e.afterburner ?? 0));
+      p.strength = e.running === false ? 0 : Math.min(1, e.spool * (jet ? 0.55 : 0.35) + (e.afterburner ?? 0) * 0.6);
+    });
+    return this.plumes;
+  }
+
   #animateGear(rig, model) {
     const gear = rig.gear;
     const ext = model.gear.extension;

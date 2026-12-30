@@ -1,5 +1,9 @@
 import * as THREE from 'three';
+import { applyAtmosphere } from '../../scene/atmosphere.js';
 import * as TX from './textures.js';
+
+/** 0 dry .. 1 soaked: darkens pavement and marks it as reflective for the screen-space reflections. */
+export const wetness = { value: 0 };
 
 // Materials for the airport. Pavement and ground share one detail shader: a tiled albedo texture, three
 // octaves of low-frequency tone variation sampled in metres (so repetition never shows from far away),
@@ -9,6 +13,7 @@ import * as TX from './textures.js';
 const SURFACE_VERT_DECL = 'varying vec2 vP;';
 const SURFACE_FRAG_DECL = `varying vec2 vP;
 uniform sampler2D uTex; uniform sampler2D uMacro; uniform sampler2D uCrack;
+uniform float uWetA; uniform float uPaved;
 uniform float uTile; uniform float uCrackAmt; uniform float uToneAmt; uniform float uCrackTile;`;
 
 const SURFACE_FRAG = `
@@ -56,14 +61,25 @@ export function surfaceMaterial(kind, tint = 1, { roughness = 0.94 } = {}) {
     uTex: { value: tex }, uMacro: { value: TX.macroTexture() }, uCrack: { value: TX.crackTexture() },
     uTile: { value: cfg.tile }, uCrackAmt: { value: cfg.crack }, uToneAmt: { value: cfg.tone }, uCrackTile: { value: 19 },
   };
+  const paved = kind === 'asphalt' || kind === 'concrete' ? 1 : 0;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { uWetA: wetness, uPaved: { value: paved } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${SURFACE_VERT_DECL}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${SURFACE_FRAG_DECL}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${SURFACE_FRAG}`);
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${SURFACE_FRAG}
+  float puddle = uWetA * uPaved * smoothstep(0.35, 0.62, m2 * 0.6 + m1 * 0.4 + uWetA * 0.12);
+  diffuseColor.rgb *= 1.0 - mix(0.24, 0.42, uPaved) * uWetA - 0.2 * puddle;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, mix(0.45, 0.07, puddle), uWetA * mix(0.8, 1.0, uPaved));`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  { // Alpha < 1 tells the reflection pass how mirror-like this pixel is.
+    float cv = clamp(normalize(cameraPosition - vFogWPos).y, 0.0, 1.0);
+    gl_FragColor.a = 1.0 - uWetA * uPaved * mix(0.35, 1.0, puddle) * (0.04 + 0.96 * pow(1.0 - cv, 5.0));
+  }`);
+    applyAtmosphere(shader);
   };
   mat.customProgramCacheKey = () => 'airport-surface';
   return mat;
@@ -88,6 +104,7 @@ export function paintMaterial(color, { glyph = false, rough = 0.78 } = {}) {
         float wn2 = texture2D(uMacro, vW / 1.9 + 0.3).g;
         float wear = smoothstep(0.12, 0.5, wn1 * 0.75 + wn2 * 0.55 - 0.18);
         diffuseColor.rgb *= mix(0.52, 1.0, wear);`);
+    applyAtmosphere(shader);
   };
   mat.customProgramCacheKey = () => `airport-paint-${glyph ? 'g' : 'p'}`;
   return mat;

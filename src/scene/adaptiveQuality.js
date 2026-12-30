@@ -1,9 +1,8 @@
 // Dynamic resolution: when the frame rate sags the render resolution is lowered a step at a time,
-// and raised again when there is headroom. Only active with Graphics quality set to Auto.
+// and raised again when there is headroom. Switched by the "Dynamic resolution" setting. When even the lowest
+// resolution is too slow for a while, `onStruggle` lets the Auto preset step down.
 
 const MIN_SCALE = 0.55;
-const LOW_FPS = 44;
-const HIGH_FPS = 57;
 
 export class AdaptiveQuality {
   constructor(scene) {
@@ -13,9 +12,13 @@ export class AdaptiveQuality {
     this.ema = 1 / 60;
     this.cooldown = 3;
     this.settle = 0;
+    this.slow = 0;
+    this.target = 60;
+    this.onStruggle = null;
   }
 
   setEnabled(on) {
+    if (on === this.enabled) return;
     this.enabled = on;
     this.scale = 1;
     this.ema = 1 / 60;
@@ -37,8 +40,12 @@ export class AdaptiveQuality {
     this.cooldown -= dt;
     if (this.cooldown > 0) return;
     const fps = 1 / this.ema;
+    const LOW_FPS = this.target * 0.74;
+    const HIGH_FPS = this.target * 0.95;
+    this.slow = fps < this.target * 0.5 && this.scale <= MIN_SCALE + 0.01 ? this.slow + dt : 0;
+    if (this.slow > 5) { this.slow = 0; this.cooldown = 5; this.onStruggle?.(); return; }
     if (fps < LOW_FPS && this.scale > MIN_SCALE) {
-      this.scale = Math.max(MIN_SCALE, this.scale - (fps < 25 ? 0.15 : 0.08));
+      this.scale = Math.max(MIN_SCALE, this.scale - (fps < this.target * 0.42 ? 0.15 : 0.08));
       this.cooldown = 2;
       this.settle = 0;
       this.scene.setRenderScale(this.scale);

@@ -3,13 +3,14 @@ import './theme.css';
 import { GameLoop } from './core/loop.js';
 import { GameState, StateMachine } from './core/stateMachine.js';
 import { watchModes } from './game/modes.js';
+import { GFX_PRESETS, applyGfxPreset, detectPreset, lowerPreset, watchGraphics } from './scene/graphics.js';
 import { FlightSession } from './game/session.js';
 import { setColorBlind } from './aircraft/cockpit/instruments.js';
 import { Input } from './input/input.js';
 import { FlightScene } from './scene/flightScene.js';
 import { Keybinds } from './storage/keybinds.js';
 import { AdaptiveQuality } from './scene/adaptiveQuality.js';
-import { Settings } from './storage/settings.js';
+import { SETTINGS_SCHEMA, Settings } from './storage/settings.js';
 import { h } from './ui/dom.js';
 import { getAudio } from './audio/audioBus.js';
 import { EngineSound } from './audio/engineSound.js';
@@ -57,6 +58,7 @@ function boot() {
   // ---- core services -----------------------------------------------------
   const settings = new Settings();
   watchModes(settings);
+  watchGraphics(settings);
   const bindings = new Keybinds();
   const input = new Input(bindings, settings);
   const state = new StateMachine(GameState.MENU);
@@ -245,7 +247,8 @@ function boot() {
   const applySetting = (key) => {
     const value = settings.get(key);
     switch (key) {
-      case 'quality': flightScene.setQuality(value); adaptive.setEnabled(value === 'auto'); break;
+      case 'gfx_dynamicRes': adaptive.setEnabled(value); break;
+      case 'gfx_fpsCap': loop.fpsCap = Number(value); adaptive.target = Number(value) === 30 ? 30 : 60; break;
       case 'showFps': hud.setFpsVisible(value); break;
       case 'hudScale': case 'textSize': {
         const text = Number(settings.get('textSize'));
@@ -268,8 +271,32 @@ function boot() {
       default: break; // masterVolume / preset are consumed by later phases
     }
   };
-  ['quality', 'showFps', 'hudScale', 'textSize', 'hudOpacity', 'reduceMotion', 'highContrast', 'colorblind'].forEach(applySetting);
-  settings.on('change', ({ key }) => applySetting(key));
+  // Every other gfx_* key goes to the renderer in one batch (a preset changes a dozen at once).
+  let gfxQueued = false;
+  const pushGraphics = () => {
+    gfxQueued = false;
+    const g = {};
+    for (const key of Object.keys(SETTINGS_SCHEMA)) if (key.startsWith('gfx_')) g[key.slice(4)] = settings.get(key);
+    if (settings.get('reduceMotion')) g.motionBlur = false;
+    flightScene.setGraphics(g);
+  };
+  // Auto: when the lowest resolution is still too slow, step down one preset and say so.
+  let autoTier = detectPreset();
+  adaptive.onStruggle = () => {
+    const next = lowerPreset(autoTier);
+    if (settings.get('quality') !== 'auto' || !next || !GFX_PRESETS[next]) return;
+    autoTier = next;
+    applyGfxPreset(settings, next);
+    adaptive.reset();
+    flightHud.showToast(`Graphics lowered to ${next[0].toUpperCase()}${next.slice(1)} for a smoother flight`);
+  };
+  pushGraphics();
+  ['showFps', 'hudScale', 'textSize', 'hudOpacity', 'reduceMotion', 'highContrast', 'colorblind'].forEach(applySetting);
+  settings.on('change', ({ key, value }) => {
+    if (key === 'quality' && value === 'auto') autoTier = detectPreset();
+    if ((key.startsWith('gfx_') || key === 'reduceMotion') && !gfxQueued) { gfxQueued = true; queueMicrotask(pushGraphics); }
+    applySetting(key);
+  });
 
   // ---- game loop -----------------------------------------------------------
   let fpsFrames = 0;
@@ -296,6 +323,7 @@ function boot() {
       fpsTime += frameDt;
       if (fpsTime >= 0.5) {
         hud.setFps(fpsFrames / fpsTime, adaptive.enabled ? adaptive.scale : null);
+        settingsScreen.setFps(state.is(GameState.FLYING, GameState.PAUSED) ? fpsFrames / fpsTime : 0);
         fpsFrames = 0;
         fpsTime = 0;
       }
@@ -511,6 +539,7 @@ function boot() {
     onError: () => { saves.autosave('error'); if (state.is(GameState.FLYING)) state.go(GameState.PAUSED); },
     onMenu: () => { if (!state.is(GameState.MENU)) state.go(GameState.MENU); },
   });
+  ['gfx_dynamicRes', 'gfx_fpsCap'].forEach(applySetting);
   loop.start();
 
   // Handle for debugging and automated playtests.

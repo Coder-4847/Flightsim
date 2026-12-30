@@ -2,10 +2,10 @@ import * as THREE from 'three';
 
 // One sun shadow map that follows the camera. Its box is centred on the ground ahead of the view
 // and grows with the height above the ground, so the aircraft, the airport and the nearby
-// scenery are covered at a useful resolution. Off on Low quality, and faded out when the sun is
+// scenery are covered at a useful resolution. Faded out when the sun is
 // close to the horizon, at night, high above the ground or in heavy overcast.
 
-const MAP_SIZE = { low: 0, medium: 1024, high: 2048, auto: 1536 };
+const MAP_SIZE = { off: 0, low: 1024, medium: 1536, high: 2048, ultra: 4096 };
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _fwd = new THREE.Vector3();

@@ -315,3 +315,17 @@ body.high-contrast .menu-screen { background: linear-gradient(90deg, #000 0%, rg
 
 .hg-title .hg-kicker, .hg-title h2, .hg-title .setup-map { text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75), 0 0 2px rgba(0, 0, 0, 0.6); }
 .hangar-screen:not(.active) .hg-layer, .hangar-screen:not(.active) .hg-layer * { visibility: hidden !important; pointer-events: none !important; }
+
+/* ---- Graphics settings page ---- */
+.gpu-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; margin-bottom: 18px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(140, 190, 255, 0.18); background: rgba(140, 190, 255, 0.12); }
+.gpu-card > div { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: rgba(9, 16, 32, 0.78); min-width: 0; }
+.gpu-card small { font-size: 11px; opacity: 0.65; }
+.gpu-card b { font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row-label .cost { font-style: normal; font-size: 10.5px; margin-left: 9px; padding: 1px 7px; border-radius: 99px; color: #a9bdd8; border: 1px solid rgba(160, 190, 230, 0.28); white-space: nowrap; vertical-align: 1px; }
+.row-label .cost.high { color: #ffc48a; border-color: rgba(255, 180, 110, 0.45); }
+.row-label .post-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin: 0 0 3px 6px; background: #5cc8ff; }
+.row.muted { opacity: 0.42; }
+.row[data-setting="quality"] { flex-direction: column; align-items: stretch; gap: 12px; }
+.row[data-setting="quality"] .row-label small { max-width: none; }
+.row[data-setting="quality"] .segmented { display: flex; flex-wrap: wrap; }
+.row[data-setting="quality"] .segmented button { flex: 1 1 auto; }

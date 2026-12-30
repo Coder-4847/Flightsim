@@ -14,6 +14,13 @@ export const atmosphere = {
     uAtmoSunCol: { value: new THREE.Color('#fff4de') },
     // x: extinction per metre at the reference altitude, y: scale height, z: reference altitude (MSL), w: sun glow gain
     uAtmoFog: { value: new THREE.Vector4(2.2 / 60000, 2800, 0, 1) },
+    // The rendered sky (skyMap.js): without clouds for the haze, with clouds for reflections.
+    uSkyLut: { value: null },
+    uSkyRefl: { value: null },
+    // Cloud shadows (clouds.js): map centre x/z, half size, strength; cloud base altitude, thickness.
+    uCloudShadow: { value: null },
+    uCloudBox: { value: new THREE.Vector4(0, 0, 1, 0) },
+    uCloudAlt: { value: new THREE.Vector2(1500, 600) },
   },
 };
 
@@ -25,8 +32,14 @@ uniform vec3 uAtmoHorizon;
 uniform vec3 uAtmoSunCol;
 uniform vec4 uAtmoFog;
 
-// Sky radiance in direction d (unit, world space), without the sun disc.
-vec3 atmoSky(vec3 d) {
+uniform sampler2D uSkyLut;
+uniform sampler2D uSkyRefl;
+uniform sampler2D uCloudShadow;
+uniform vec4 uCloudBox;
+uniform vec2 uCloudAlt;
+
+// The analytic sky model: radiance in direction d (unit, world space), without the sun disc.
+vec3 atmoModel(vec3 d) {
   float h = max(d.y, 0.0);
   float s = max(dot(d, uAtmoSunDir), 0.0);
   vec3 col = mix(uAtmoHorizon, uAtmoZenith, pow(h, 0.42));
@@ -36,6 +49,31 @@ vec3 atmoSky(vec3 d) {
   float glow = pow(s, 6.0) * 0.30 + pow(s, 40.0) * 0.9;
   col += uAtmoSunCol * glow * uAtmoFog.w * (0.35 + 0.65 * (1.0 - h));
   return col;
+}
+
+// Sky map lookup: longitude across, square root of the height up (more texels near the horizon).
+vec2 skyUv(vec3 d) { return vec2(atan(d.x, -d.z + 1e-6) / 6.2831853 + 0.5, sqrt(clamp(d.y, 0.0, 1.0))); }
+#ifdef ATMO_ANALYTIC
+vec3 atmoSky(vec3 d) { return atmoModel(d); }
+vec3 atmoReflect(vec3 d) { return atmoModel(d); }
+#else
+vec3 atmoSky(vec3 d) { return textureLod(uSkyLut, skyUv(d), 1.0).rgb; }
+vec3 atmoReflect(vec3 d) { return textureLod(uSkyRefl, skyUv(d), 0.0).rgb; }
+#endif
+
+// Sunlight reaching point p past the clouds (1 = clear).
+float atmoCloudShade(vec3 p) {
+#ifdef ATMO_ANALYTIC
+  return 1.0;
+#else
+  if (uCloudBox.w < 0.01) return 1.0;
+  float k = (uCloudAlt.x - p.y) / max(uAtmoSunDir.y, 0.1);
+  vec2 uv = (p.xz + uAtmoSunDir.xz * k - uCloudBox.xy) / (2.0 * uCloudBox.z) + 0.5;
+  vec2 e = min(uv, 1.0 - uv);
+  float edge = smoothstep(0.0, 0.06, min(e.x, e.y));
+  float above = 1.0 - smoothstep(uCloudAlt.x, uCloudAlt.x + uCloudAlt.y, p.y);
+  return mix(1.0, textureLod(uCloudShadow, uv, 0.0).r, uCloudBox.w * edge * above);
+#endif
 }
 
 // Aerial perspective for a surface point seen from the camera.
@@ -69,24 +107,39 @@ const FRAG_FOG = `
 #endif
 `;
 
-/** Patch a compiled shader (the argument of onBeforeCompile) to use the atmosphere fog. */
-export function applyAtmosphere(shader) {
+// The sun is dimmed by the cloud shadow map inside the standard light loop.
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'getDirectionalLightInfo( directionalLight, directLight );',
+  `getDirectionalLightInfo( directionalLight, directLight );
+#ifdef USE_FOG
+    directLight.color *= atmoCloudShade(vFogWPos);
+#endif`,
+);
+
+let mainRenderer = null;
+
+/** Patch a compiled shader (the argument of onBeforeCompile) to use the atmosphere fog and cloud shadows. */
+export function applyAtmosphere(shader, renderer = mainRenderer) {
   if (!shader.fragmentShader.includes('#include <fog_fragment>') || shader.fragmentShader.includes('atmoApply')) return;
   Object.assign(shader.uniforms, atmosphere.uniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
     .replace('#include <fog_vertex>', VERT_FOG);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\n${ATMO_FRAGMENT_PARS}`)
-    .replace('#include <fog_fragment>', FRAG_FOG);
+    .replace('#include <common>', `#include <common>\n${renderer === mainRenderer && mainRenderer ? '' : '#define ATMO_ANALYTIC\n'}${ATMO_FRAGMENT_PARS}`)
+    .replace('#include <lights_fragment_begin>', LIGHTS)
+    // Haze belongs in linear light, before tone mapping (three applies its own fog afterwards).
+    .replace('#include <tonemapping_fragment>', `${FRAG_FOG}\n#include <tonemapping_fragment>`)
+    .replace('#include <fog_fragment>', '');
 }
 
 let patched = false;
 /** Install the atmosphere fog on every material that does not define its own onBeforeCompile. */
-export function installAtmosphere() {
+export function installAtmosphere(renderer) {
+  mainRenderer = renderer; // only this renderer has the sky map; menu scenes use the analytic model
   if (patched) return;
   patched = true;
-  THREE.Material.prototype.onBeforeCompile = function atmosphereCompile(shader) {
-    applyAtmosphere(shader);
+  THREE.Material.prototype.onBeforeCompile = function atmosphereCompile(shader, r) {
+    applyAtmosphere(shader, r);
   };
 }

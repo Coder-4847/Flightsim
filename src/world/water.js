@@ -55,7 +55,8 @@ void main() {
   float F = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
   vec3 R = reflect(-V, N);
   R.y = abs(R.y) + 0.002;
-  vec3 sky = atmoSky(normalize(R));
+  vec3 sky = atmoReflect(normalize(R));
+  float mirror = 0.0;
   // Depth colour: shallow near the shore, deep in the middle.
   float depth = uRiver > 0.5 ? 2.5 + 3.0 * (1.0 - lakeD) : 1.0 + 16.0 * (1.0 - lakeD * lakeD);
   float k = 1.0 - exp(-depth * 0.22);
@@ -75,10 +76,14 @@ void main() {
     ice = mix(ice, vec3(0.93, 0.96, 1.0), sn * 0.85);
     col = ice * (0.3 + 0.9 * uLight);
     col = mix(col, sky, 0.12 + 0.2 * F);
+    mirror = (0.12 + 0.2 * F) * 0.6;
     col += glint * 0.15 * uLightCol;
   } else {
-    col = body * (0.12 + 0.9 * uLight);
+    float shade = atmoCloudShade(vWP);
+    col = body * (0.12 + 0.9 * uLight * mix(0.45, 1.0, shade));
+    glint *= shade;
     col = mix(col, sky, F);
+    mirror = F;
     col += glint * uLightCol * (1.0 - 0.7 * uRain);
     // Shore foam and wave crests.
     float shore = uRiver > 0.5 ? smoothstep(0.78, 1.0, lakeD) : smoothstep(0.955, 1.02, lakeD);
@@ -87,11 +92,12 @@ void main() {
     float crest = smoothstep(0.62, 0.8, tx(p * 0.35 + vec2(uTime * 0.9, uTime * 0.4), 52.0).r) * smoothstep(0.35, 0.9, uWind) * (1.0 - clamp(pix / 12.0, 0.0, 1.0));
     float wake = foam + crest * 0.5;
     col = mix(col, vec3(0.9, 0.93, 0.95) * (0.3 + 0.8 * uLight), clamp(wake, 0.0, 0.85));
+    mirror *= 1.0 - clamp(wake, 0.0, 0.85);
   }
   // Far shores fade slightly into the haze like everything else.
   vec3 fogOff = vWP - cameraPosition;
   col = atmoApply(col, dist, fogOff / dist, cameraPosition.y, vWP.y);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, 1.0 - clamp(mirror, 0.0, 0.98)); // alpha: reflectivity for the screen-space reflections
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

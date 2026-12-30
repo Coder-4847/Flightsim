@@ -1,6 +1,6 @@
 // Fittings: wheels, landing gear, nozzles, fans, propellers, intakes, cockpits, antennas, stores.
 import * as THREE from 'three';
-import { Geo, V, ball, block, clamp, grid, lerp, merge, pipe, plate, ring, rod, turned } from './geo.js';
+import { DEG, Geo, V, ball, block, clamp, grid, lerp, merge, pipe, plate, ring, rod, turned } from './geo.js';
 import { Wing } from './surf.js';
 
 const TAU = Math.PI * 2;
@@ -25,6 +25,9 @@ export function wheel(r, w, { rim = 0.56, out = 1, holes = 9, seg = 34 } = {}) {
  */
 export function gearLeg(A, name, o) {
   const [x, y, z] = o.at; const [fx, fy, fz] = o.foot; const r = o.r; const w = o.w ?? r * 0.6; const s = o.strut ?? r * 0.16; const list = o.wheels ?? [[0, 0]]; const pair = o.pair ?? Math.abs(z) > 0.01; const axle = V(fx, fy + r, fz); const top = V(x, y, z); const dir = axle.clone().sub(top); const L = dir.length(); const d = dir.clone().normalize(); const at = (t, dx = 0, dy = 0, dz = 0) => top.clone().addScaledVector(d, t * L).add(V(dx, dy, dz)); const paint = o.paint ?? 'white'; const outer = o.outer ?? 0.56;
+  if (o.fold && o.fold.exact === undefined) { // fold just far enough that the leg lies level inside its bay
+    const ax = V(...o.fold.axis).normalize(); const sg = Math.sign(o.fold.deg); const v = axle.clone().sub(top); const goal = (o.fold.up ?? 0.02) * L; let best = Math.abs(o.fold.deg); for (let a = 40; a < 150; a += 0.5) if (v.clone().applyAxisAngle(ax, sg * a * DEG).y >= goal) { best = a; break; } o.fold.deg = sg * best;
+  }
   A.node(name, { pivot: o.at, axis: o.fold?.axis ?? [0, 0, 1], parent: o.parent ?? 'core', kind: 'gear', pair, data: { deg: o.fold?.deg ?? 90, wheel: o.wheel ?? (pair ? 1 : 0), ...(o.fold?.twist ? { twist: o.fold.twist } : {}), ...(o.data ?? {}) } });
   const low = `${name}.low`; A.node(low, { pivot: at(outer).toArray(), axis: [0, 1, 0], parent: name, kind: 'strut', pair, data: { steer: !!o.steer, wheel: o.wheel ?? (pair ? 1 : 0) } });
   const put = (n, m, g, lod = 1) => A.put(n, m, g, { lod });

@@ -64,6 +64,7 @@ if (q.has('gearext')) model.gear.extension = num('gearext', 1);
 if (q.get('ab') === '1') for (const e of model.engines) e.afterburner = 1;
 if (q.get('rpm') === '1') for (const e of model.engines) { e.spool = 1; e.running = true; }
 for (const kv of (q.get('ch') ?? '').split(',').filter(Boolean)) { const [k, v] = kv.split(':'); model.special.pos[k] = Number(v); }
+if (q.has('mode')) { model.special.mode = q.get('mode'); model.telemetry.mach = num('mach', 0); for (const e of model.engines) { e.running = true; e.thrust = 1e5; } }
 if (q.has('heat')) { const [w, e] = q.get('heat').split(',').map(Number); model.special.airT = 230; model.special.skinT = w; model.special.edgeT = e; }
 if (q.has('char')) view.uniforms.uChar.value = num('char', 0);
 if (q.has('hide')) for (const n of q.get('hide').split(',')) view.detach(n);

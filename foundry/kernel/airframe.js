@@ -86,7 +86,7 @@ export class Airframe {
       for (const D of b.doors ?? []) {
         const g = cutOut(inn, inset(D.poly, D.gap ?? 0.006), axes, () => true); if (!g.i.length) { this.log.push(`door ${D.name}: empty`); continue; }
         const near = (q) => { let best = null; let bd = 1e9; for (let v = 0; v < g.count; v++) { const e = Math.hypot(g.p[v * 3 + axes[0]] - q[0], g.p[v * 3 + axes[1]] - q[1]); if (e < bd) { bd = e; best = [g.p[v * 3], g.p[v * 3 + 1], g.p[v * 3 + 2]]; } } return V(...best); };
-        const h0 = near(D.poly[D.hinge[0]]); const h1 = near(D.poly[D.hinge[1]]); const ax = h1.clone().sub(h0).normalize();
+        const h0 = near(D.poly[D.hinge[0]]); const h1 = near(D.poly[D.hinge[1]]); const ax = h1.clone().sub(h0).normalize(); if ((D.pair ?? pair) && !side && D.poly[D.hinge[0]][0] === D.poly[D.hinge[1]][0]) ax.set(0, 0, Math.sign(ax.z) || 1); // halves of one door share a level hinge
         const mid = V(); for (let v = 0; v < g.count; v++) mid.add(V(g.p[v * 3], g.p[v * 3 + 1], g.p[v * 3 + 2])); mid.divideScalar(g.count).sub(h0); const move = ax.clone().cross(mid); const open = (D.inward ? -1 : 1) * Math.abs(D.open) * Math.sign(side ? move.z : -move.y * dir || 1); // doors always swing outwards
         const nm = this.node(D.name ?? `${b.name}.door`, { pivot: h0.toArray(), axis: ax.toArray(), kind: D.kind ?? 'door', parent: D.parent ?? node, pair: D.pair ?? pair, data: { open, group: b.group ?? b.name, ...(D.data ?? {}) } });
         const { rim, back } = thicken(g, D.t ?? 0.018); this.parts.push({ node: nm, mat: 'skin', geo: g, pair: D.pair ?? pair, lod: 2, chart }); this.put(nm, b.mat ?? 'bay', merge(rim, back), { lod: 2 }); this.outline(chart.set, pr, D.poly, 'door');

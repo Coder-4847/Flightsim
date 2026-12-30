@@ -40,18 +40,18 @@ function decode(buf) {
 
 const HEAT = `
 vec3 incandescence(float T) { // colour and brightness of hot metal (kelvin): dull red at 800, orange at 1200, yellow-white above 1700
-  float k = clamp((T - 760.0) / 1100.0, 0.0, 1.35); vec3 c = mix(vec3(1.0, 0.055, 0.008), vec3(1.0, 0.36, 0.06), smoothstep(0.08, 0.5, k)); c = mix(c, vec3(1.0, 0.78, 0.42), smoothstep(0.45, 1.05, k)); return c * k * k * 5.5;
+  float k = clamp((T - 780.0) / 1150.0, 0.0, 1.3); vec3 c = mix(vec3(1.0, 0.055, 0.008), vec3(1.0, 0.36, 0.06), smoothstep(0.08, 0.5, k)); c = mix(c, vec3(1.0, 0.78, 0.42), smoothstep(0.45, 1.05, k)); return c * pow(k, 1.9) * 4.2;
 }`;
 
 /** The opaque material of one aircraft. uniforms: uNight, uBurn (engine glow), uHeat (air, wall and stagnation temperature, K), uChar (soot 0..1). */
-export function airframeMaterial(maps, wear = 0.1) {
-  const u = { uNight: { value: 0 }, uBurn: { value: 0 }, uHeat: { value: new THREE.Vector3(250, 250, 250) }, uChar: { value: 0 }, uWear: { value: wear } };
+export function airframeMaterial(maps, wear = 0.1, length = 20) {
+  const u = { uNight: { value: 0 }, uBurn: { value: 0 }, uHeat: { value: new THREE.Vector3(250, 250, 250) }, uChar: { value: 0 }, uWear: { value: wear }, uLen: { value: length } };
   const mat = new THREE.MeshStandardMaterial({ map: maps.color, roughnessMap: maps.finish, metalnessMap: maps.finish, bumpMap: maps.finish, bumpScale: 1.1, roughness: 1, metalness: 1 }); mat.userData.uniforms = u;
   mat.customProgramCacheKey = () => 'airframe';
   mat.onBeforeCompile = (shader, renderer) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aTint; attribute vec4 aFin; varying vec4 vTint; varying vec4 vFin; varying vec3 vBodyP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vTint = aTint; vFin = aFin; vBodyP = position;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vTint; varying vec4 vFin; varying vec3 vBodyP; uniform float uNight; uniform float uBurn; uniform vec3 uHeat; uniform float uChar; uniform float uWear; ${HEAT}
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vTint; varying vec4 vFin; varying vec3 vBodyP; uniform float uNight; uniform float uBurn; uniform vec3 uHeat; uniform float uChar; uniform float uWear; uniform float uLen; ${HEAT}
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float n31(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y), mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= vTint.rgb * vTint.rgb; float tone = n31(vBodyP * vec3(0.55, 1.1, 0.9)) * 0.5 + n31(vBodyP * vec3(2.3, 4.0, 3.1)) * 0.32 + n31(vBodyP * vec3(9.0, 17.0, 13.0)) * 0.18 - 0.5; diffuseColor.rgb *= 1.0 + tone * uWear * 2.0; float soot = 0.0; if (uChar > 0.0) { soot = smoothstep(1.0 - uChar * 1.15, 1.25 - uChar, n31(vBodyP * 1.7) * 0.65 + n31(vBodyP * 7.0) * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.010), soot * 0.96); }')
@@ -59,7 +59,7 @@ float n31(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
  float lamp = vFin.z > 0.502 ? (vFin.z - 0.5) * 2.0 : 0.0; float glow = vFin.z > 0.502 ? 0.0 : vFin.z * 2.0;
  totalEmissiveRadiance += lamp * uNight * vec3(1.0, 0.82, 0.55) * (dot(vTint.rgb, vec3(0.6)) + 0.35) + glow * uBurn * vec3(1.6, 0.42, 0.09) * (0.35 + 0.65 * vTint.a);
- float wall = mix(uHeat.y, uHeat.z, pow(vFin.w, 1.35)); if (wall > 760.0) totalEmissiveRadiance += incandescence(wall * (0.985 + 0.03 * n31(vBodyP * 5.0)));`)
+ if (uHeat.z > 780.0) { float fore = smoothstep(-0.1, 0.5, vBodyP.x / uLen); float lines = n31(vec3(vBodyP.x * 0.35, vBodyP.y * 5.0, vBodyP.z * 5.0)); float wall = mix(uHeat.y * (0.80 + 0.13 * fore + 0.07 * lines), uHeat.z * (0.93 + 0.07 * fore), pow(vFin.w, 1.25)); totalEmissiveRadiance += incandescence(wall) * (0.55 + 0.45 * vTint.a); }`)
       .replace('#include <aomap_fragment>', ` float ao = vTint.a; reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix(1.0, ao, 0.45); reflectedLight.directSpecular *= mix(1.0, ao, 0.7);
  #if defined( USE_ENVMAP ) && defined( STANDARD )
  float nv = saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectSpecular *= saturate(pow(nv + ao, exp2(-16.0 * material.roughness - 1.0)) - 1.0 + ao);

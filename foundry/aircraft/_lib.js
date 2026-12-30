@@ -2,10 +2,10 @@
 import { Airframe, inset } from '../kernel/airframe.js';
 import { DEG, Geo, V, ball, block, clamp, grid, lerp, merge, pipe, plate, ring, rod, smooth, turned } from '../kernel/geo.js';
 import { flatKeel, loft, shrink } from '../kernel/loft.js';
-import { blade, duct, fan, gearLeg, missile, nozzle, office, pilot, pitot, pod, probe, prop, tailpipe, vane, wheel, wick } from '../kernel/fit.js';
+import { blade, duct, fan, gearLeg, missile, nozzle, office, pilot, pitot, pod, probe, prop, tailpipe, two, vane, wheel, wick } from '../kernel/fit.js';
 import { wing } from '../kernel/surf.js';
 
-export { Airframe, inset, DEG, Geo, V, ball, block, clamp, grid, lerp, merge, pipe, plate, ring, rod, smooth, turned, flatKeel, loft, shrink, blade, duct, fan, gearLeg, missile, nozzle, office, pilot, pitot, pod, probe, prop, tailpipe, vane, wheel, wick, wing };
+export { Airframe, inset, DEG, Geo, V, ball, block, clamp, grid, lerp, merge, pipe, plate, ring, rod, smooth, turned, flatKeel, loft, shrink, blade, duct, fan, gearLeg, missile, nozzle, office, pilot, pitot, pod, probe, prop, tailpipe, two, vane, wheel, wick, wing };
 
 /** All-moving tail surface or canard on a pivot. */
 export function flyer(A, name, o, { px, kind = 'stab', chart = name, single = false, node = name, data = {}, parent = 'core', mode, stub, lr } = {}) {

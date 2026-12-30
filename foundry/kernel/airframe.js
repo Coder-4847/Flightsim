@@ -60,7 +60,7 @@ export class Airframe {
     for (const c of this.comps) c.solid = new Solid(c.solidGeo);
     const twins = new Map(); const byName = Object.fromEntries(this.comps.map((c) => [c.name, c]));
     for (const c of this.comps) {
-      const others = Object.entries(c.blend).map(([n, k]) => { const q = byName[n.replace(/\*$/, '')]; if (!q) throw new Error(`${this.id}: ${c.name} blends with missing ${n}`); if (n.endsWith('*')) { if (!twins.has(n)) twins.set(n, new Solid(q.solidGeo.clone().mirror())); return { solid: twins.get(n), k }; } return { solid: q.solid, k, cut: q.cut }; });
+      const others = Object.entries(c.blend).filter(([n]) => byName[n.replace(/\*$/, '')]).map(([n, k]) => { const q = byName[n.replace(/\*$/, '')]; if (!q) throw new Error(`${this.id}: ${c.name} blends with missing ${n}`); if (n.endsWith('*')) { if (!twins.has(n)) twins.set(n, new Solid(q.solidGeo.clone().mirror())); return { solid: twins.get(n), k }; } return { solid: q.solid, k, cut: q.cut }; });
       blend(c.geo, c.solid, others, { min: (this.o.fineness ?? 0.012) * (process.env.QUICK ? 1.6 : 1), fine: process.env.QUICK ? 3.5 : 5 });
     }
     // Bays: cut the skin, line the hole, hang the doors.
@@ -87,7 +87,8 @@ export class Airframe {
         const g = cutOut(inn, inset(D.poly, D.gap ?? 0.006), axes, () => true); if (!g.i.length) { this.log.push(`door ${D.name}: empty`); continue; }
         const near = (q) => { let best = null; let bd = 1e9; for (let v = 0; v < g.count; v++) { const e = Math.hypot(g.p[v * 3 + axes[0]] - q[0], g.p[v * 3 + axes[1]] - q[1]); if (e < bd) { bd = e; best = [g.p[v * 3], g.p[v * 3 + 1], g.p[v * 3 + 2]]; } } return V(...best); };
         const h0 = near(D.poly[D.hinge[0]]); const h1 = near(D.poly[D.hinge[1]]); const ax = h1.clone().sub(h0).normalize();
-        const nm = this.node(D.name ?? `${b.name}.door`, { pivot: h0.toArray(), axis: ax.toArray(), kind: D.kind ?? 'door', parent: D.parent ?? node, pair: D.pair ?? pair, data: { open: D.open, group: b.group ?? b.name, ...(D.data ?? {}) } });
+        const mid = V(); for (let v = 0; v < g.count; v++) mid.add(V(g.p[v * 3], g.p[v * 3 + 1], g.p[v * 3 + 2])); mid.divideScalar(g.count).sub(h0); const move = ax.clone().cross(mid); const open = (D.inward ? -1 : 1) * Math.abs(D.open) * Math.sign(side ? move.z : -move.y * dir || 1); // doors always swing outwards
+        const nm = this.node(D.name ?? `${b.name}.door`, { pivot: h0.toArray(), axis: ax.toArray(), kind: D.kind ?? 'door', parent: D.parent ?? node, pair: D.pair ?? pair, data: { open, group: b.group ?? b.name, ...(D.data ?? {}) } });
         const { rim, back } = thicken(g, D.t ?? 0.018); this.parts.push({ node: nm, mat: 'skin', geo: g, pair: D.pair ?? pair, lod: 2, chart }); this.put(nm, b.mat ?? 'bay', merge(rim, back), { lod: 2 }); this.outline(chart.set, pr, D.poly, 'door');
       }
     }

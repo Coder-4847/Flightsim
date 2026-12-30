@@ -79,7 +79,7 @@ export class AircraftView {
   parts(name) { return this.levels.map((l) => l.nodes.get(name)).filter(Boolean); }
   /** Break a part off: it disappears here; the caller gets a free copy in world space to throw around. */
   detach(name) {
-    if (this.gone.has(name)) return null; const list = this.parts(name); if (!list.length) return null; this.gone.add(name); const src = list[0]; src.updateWorldMatrix(true, true); const copy = src.clone(true); src.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale); copy.traverse((o) => { if (o.isSprite) o.visible = false; }); for (const o of list) o.visible = false; return copy;
+    if (this.gone.has(name)) return null; const al = this.head?.meta.alias?.[name.split('.')[0]]; if (al) return this.detach(name.replace(/^[^.]+/, al)); const list = this.parts(name); if (!list.length) return null; this.gone.add(name); const src = list[0]; src.updateWorldMatrix(true, true); const copy = src.clone(true); src.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale); copy.traverse((o) => { if (o.isSprite) o.visible = false; }); for (const o of list) o.visible = false; return copy;
   }
   restore() { for (const n of this.gone) for (const o of this.parts(n)) o.visible = true; this.gone.clear(); if (this.uniforms) this.uniforms.uChar.value = 0; }
 
@@ -104,13 +104,14 @@ export class AircraftView {
           case 'elevon': a = clamp(-elev * (data.pitch ?? 0.7) - ail * side * (data.roll ?? 0.7) + flap * DEG * (data.flap ?? 0), -0.5, 0.5); break;
           case 'rudder': a = -rud * (data.k ?? 1) * side + (data.brake ? c.sb * data.brake * DEG * side : 0); break;
           case 'slat': case 'lef': { const v = m.kind === 'slat' ? c.slat : c.lef; a = -(data.deg ?? 22) * DEG * v; if (data.travel) o.position.set(m.rest.x + data.travel[0] * v, m.rest.y + data.travel[1] * v, m.rest.z); break; }
-          case 'spoiler': a = -(data.deg ?? 50) * DEG * Math.max(data.brake === 0 ? 0 : c.sb, data.roll ? clamp(ail * side * 3 * data.roll, 0, 0.5) : 0); break;
+          case 'spoiler': a = -(data.deg ?? 50) * DEG * Math.max(data.brake === 0 ? 0 : c.sb, data.roll ? clamp(ail * side * 3 * data.roll, 0, 0.5) : 0, data.yaw ? clamp(rud * side * data.yaw, 0, 1) : 0); break;
           case 'gear': a = (1 - ext) * data.deg * DEG; o.visible = !this.gone.has(o.name) && (ext > 0.01 || !spec.gear.retractable || data.always); break;
           case 'strut': { const w = wheels[side < 0 ? 1 : data.wheel === 0 ? 0 : 2]; o.position.y = m.rest.y + clamp(w.compression, 0, 0.6) * (data.k ?? 1); if (data.steer) o.rotation.y = -model.gear.steerAngle; continue; }
           case 'wheel': o.rotation.z = -wheels[side < 0 ? 1 : data.wheel === 0 ? 0 : 2].spin; continue;
           case 'gearDoor': a = data.open * DEG * (data.stay ? c.gearOpen : c.transit); break;
           case 'door': case 'drive': { let v = c[data.by ?? data.group] ?? 0; if (data.inv) v = 1 - v; if (data.lo !== undefined) v = clamp((v - data.lo) / (data.hi - data.lo), 0, 1); a = (data.open ?? data.deg ?? 0) * DEG * v + (data.by2 ? data.deg2 * DEG * (c[data.by2] ?? 0) : 0); if (data.move) o.position.set(m.rest.x + data.move[0] * v, m.rest.y + data.move[1] * v, m.rest.z + data.move[2] * v * side); break; }
           case 'prop': case 'fan': this.#turn(m, eng[Math.min(eng.length - 1, m.d.side ? (side > 0 ? eng.length - 1 - (data.engine ?? 0) : data.engine ?? 0) : data.engine ?? 0)], dt); continue;
+          case 'liftfan': o.rotation.y += Math.min(1, (c.stovl ?? 0) * 2) * (0.3 + eng[0].spool) * 19 * dt; continue;
           case 'nozzle': { const e = eng[Math.min(eng.length - 1, m.d.side > 0 ? eng.length - 1 - data.engine : data.engine)]; const want = e.afterburner > 0.02 ? 0.35 + 0.65 * e.afterburner : e.spool < 0.45 ? 0.45 : 0.04; m.k = (m.k ?? 0.4) + (want - (m.k ?? 0.4)) * Math.min(1, dt * 3); for (const h of o.userData.morphs ?? []) h.morphTargetInfluences[0] = m.k; if (data.vector) { c.vec = sp.on.vector ? clamp(-surf.elevator * 0.9, -0.35, 0.35) : 0; o.rotation.z = c.vec; } continue; }
           default: continue;
         }

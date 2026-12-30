@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { AircraftView } from '../aircraft/aircraftView.js';
 import { getAircraft } from '../aircraft/index.js';
-import { createCockpit } from '../aircraft/cockpit/index.js';
 import { FlightModel } from '../flight/flightModel.js';
 import { SimWorld } from '../flight/world.js';
 
 // Developer tool (not part of the game build): view one aircraft model in a studio setting.
-// /models.html?id=jumbo&yaw=35&pitch=12&dist=1.5&cockpit=1&night=1&gear=0&look=0.3
+// /models.html?id=jumbo&yaw=35&pitch=12&dist=1.5&night=1&gear=0&look=0.3
 // Extra parameters: d (absolute camera distance, m), tx/ty/tz (look-at point, body frame), fov, lod (0/1/2 forces a level),
 // air=1 (no ground, as in flight), throttle, flaps, aileron/elevator/rudder (-1..1 surface test), w/h (size),
 // sun (azimuth deg), rpm=1 (prop at speed), ab=1 (afterburner).
@@ -31,6 +30,11 @@ const sun = new THREE.DirectionalLight(night ? 0x9db4ff : 0xfff1d6, night ? 0.5 
 sun.position.set(Math.cos(sunAz) * 700, 600, Math.sin(sunAz) * 700);
 const hemi = new THREE.HemisphereLight(0xcfe3f5, 0x5d6a52, night ? 0.18 : 1.1);
 scene.add(sun, hemi);
+{ // sky reflections like in the game
+  const env = new THREE.Scene(); const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 p; void main(){ vec3 d = normalize(p); vec3 c = d.y > 0.0 ? mix(vec3(0.75, 0.85, 0.95), vec3(0.18, 0.36, 0.72), pow(d.y, 0.55)) : mix(vec3(0.42, 0.44, 0.40), vec3(0.16, 0.17, 0.14), min(1.0, -d.y * 2.0)); float s = max(0.0, dot(d, normalize(vec3(${Math.cos(sunAz).toFixed(3)}, 0.85, ${Math.sin(sunAz).toFixed(3)})))); c += vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 30.0 + pow(s, 12.0) * 0.25); gl_FragColor = vec4(c * ${night ? '0.03' : '1.0'}, 1.0); }` })); env.add(sky);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(env, 0, 0.1, 100).texture; hemi.intensity *= 0.35;
+}
 // Ground: grass with an asphalt apron under the aircraft.
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x4f5a48, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
@@ -43,11 +47,10 @@ if (!air) scene.add(ground);
 const model = new FlightModel(spec, new SimWorld());
 model.reset({ mode: 'runway' });
 if (q.get('gear') === '0' || air) { model.gear.extension = model.gear.target = 0; model.controls.gearDown = false; }
-const view = new AircraftView(spec, createCockpit);
+const view = new AircraftView(spec, q.has('lod') ? { detail: num('lod', 2) } : { detail: 2 });
+await view.ready;
 scene.add(view.root);
 window.__view = view;
-const cockpit = q.get('cockpit') === '1';
-view.setCockpitActive(cockpit);
 if (view.setNight) view.setNight(night);
 model.controls.lights = !!night;
 if (q.has('throttle')) model.controls.throttle.fill(num('throttle', 0));
@@ -60,23 +63,16 @@ if (q.has('brake') || q.has('speedbrake')) model.surfaces.speedbrake = num(q.has
 if (q.has('gearext')) model.gear.extension = num('gearext', 1);
 if (q.get('ab') === '1') for (const e of model.engines) e.afterburner = 1;
 if (q.get('rpm') === '1') for (const e of model.engines) { e.spool = 1; e.running = true; }
-for (let i = 0; i < 4; i++) view.update(model, 1, 0.06, i * 0.06 + 0.02);
+for (const kv of (q.get('ch') ?? '').split(',').filter(Boolean)) { const [k, v] = kv.split(':'); model.special.pos[k] = Number(v); }
+if (q.has('heat')) { const [w, e] = q.get('heat').split(',').map(Number); model.special.airT = 230; model.special.skinT = w; model.special.edgeT = e; }
+if (q.has('char')) view.uniforms.uChar.value = num('char', 0);
+if (q.has('hide')) for (const n of q.get('hide').split(',')) view.detach(n);
+for (let i = 0; i < 40; i++) view.update(model, 1, 0.06, i * 0.06 + 0.02);
 view.root.position.set(0, 0, 0);
 view.root.quaternion.identity();
 ground.position.y = spec.gear.mainLeft.y;
-if (q.has('lod')) {
-  view.lod.autoUpdate = false;
-  const k = num('lod', 2); // 2 = HIGH
-  view.lod.levels.forEach((l, i) => { l.object.visible = i === 2 - k; });
-}
-
-const camera = new THREE.PerspectiveCamera(num('fov', cockpit ? 75 : 40), innerWidth / innerHeight, 0.05, 5000);
-if (cockpit) {
-  const e = view.cockpit.eye;
-  camera.position.copy(e);
-  const look = num('look', 0);
-  camera.lookAt(e.x + Math.cos(look), e.y - 0.05 + num('lookUp', 0), e.z + Math.sin(look));
-} else {
+const camera = new THREE.PerspectiveCamera(num('fov', 40), innerWidth / innerHeight, 0.05, 5000);
+{
   const d = q.has('d') ? num('d', 10) : view.chaseDistance * num('dist', 1) * 0.9;
   const yaw = (num('yaw', 35) * Math.PI) / 180;
   const pitch = (num('pitch', 12) * Math.PI) / 180;

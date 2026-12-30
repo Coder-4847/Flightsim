@@ -64,7 +64,7 @@ const LIGHT_VERT = /* glsl */ `
 attribute vec4 aL; varying vec3 vL; varying float vF; uniform float uPx;
 #include <common>
 #include <logdepthbuf_pars_vertex>
-void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vL = aL.rgb; gl_Position = projectionMatrix * mv; float d = -mv.z; float s = aL.a * uPx / d; gl_PointSize = clamp(s, 1.6, 40.0); vF = min(1.0, s / 1.6);
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vL = aL.rgb; gl_Position = projectionMatrix * mv; float d = -mv.z; float s = aL.a * uPx / d; gl_PointSize = clamp(s, 1.8, 40.0); vF = min(1.0, s / 1.8);
 #include <logdepthbuf_vertex>
 }`;
 const LIGHT_FRAG = /* glsl */ `
@@ -73,7 +73,7 @@ varying vec3 vL; varying float vF; uniform float uGain;
 #include <logdepthbuf_pars_fragment>
 void main() {
 #include <logdepthbuf_fragment>
-float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r * 5.0) - 0.006; if (a <= 0.0) discard; gl_FragColor = vec4(vL * a * uGain * max(vF, 0.25), 1.0); }`;
+float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r * 5.0) - 0.006; if (a <= 0.0) discard; gl_FragColor = vec4(vL * a * uGain * max(vF, 0.12), 1.0); }`;
 
 /** Glowing points refilled every frame (vehicle and ship lights). */
 class Lights {

@@ -158,11 +158,14 @@ export function buildingMaterial() {
           float winEff = mix(winAvg, win, vis);
           col = mix(col, glass, winEff * 0.9);
           bwin = win * vis;
-          float ls = kind < 0.5 ? 0.32 : kind < 1.5 ? 0.45 : kind < 2.5 ? 0.5 : kind > 7.5 ? 0.42 : 0.12;
+          float ls = kind < 0.5 ? 0.32 : kind < 1.5 ? 0.16 : kind < 2.5 ? 0.2 : kind > 7.5 ? 0.24 : 0.06;
           float litNear = max(step(r * 1.7 - 0.35, ls), shop * step(0.25, r)) * win;
           float litFar = ls * winAvg * (0.5 + bh(floor(vec2(dot(vWPos.xz, tang) / 14.0, vHm / 15.0)) + vBaseY));
-          blit = mix(litFar, litNear, vis);
-          bglow = kind < 0.5 ? vec3(1.0, 0.74, 0.42) : mix(vec3(1.0, 0.8, 0.5), vec3(0.78, 0.88, 1.0), step(0.5, bh(cell + 5.0)));
+          // Some floors are fully lit, some towers mostly dark.
+          float tower = 0.35 + 0.9 * bh(vec2(floor(vBaseY * 3.1), kind + vRoof.r * 31.0) + floor(vWPos.xz / 88.0));
+          litNear *= 0.45 + 0.75 * bh(cell * 1.7 + 3.0);
+          blit = mix(litFar * 1.6, litNear, vis) * mix(1.0, tower, step(0.5, kind));
+          bglow = kind < 0.5 ? vec3(1.0, 0.74, 0.42) : mix(vec3(1.0, 0.8, 0.5), vec3(0.78, 0.88, 1.0), step(0.72, bh(cell + 5.0)));
           col *= mix(0.72, 1.0, smoothstep(0.0, 5.0, vHm));
         } else { bglow = vec3(1.0); }
         // Roofs: tiles / membrane in the instance's roof colour.

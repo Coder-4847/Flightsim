@@ -18,6 +18,9 @@ const mat = {
   wire: new THREE.LineBasicMaterial({ color: 0x6a7075 }),
   cable: new THREE.LineBasicMaterial({ color: 0x1f2124 }),
 };
+const WIRE = mat.wire.color.clone(); const CABLE = mat.cable.color.clone();
+/** Wires are unlit lines, so they follow the daylight by hand. */
+export function setWireLight(k) { mat.wire.color.copy(WIRE).multiplyScalar(k); mat.cable.color.copy(CABLE).multiplyScalar(k); }
 let solarMat = null;
 function panelMaterial() {
   if (solarMat) return solarMat;

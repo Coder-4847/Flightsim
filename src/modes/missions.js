@@ -3,7 +3,7 @@ import { buildMap } from '../world/mapBuilder.js';
 import { economyOf } from '../progress/catalog.js';
 import { loadFactor } from './economy.js';
 
-// The Career: 37 contracts across the three maps and the whole roster, from light props through
+// The Career: 37 contracts across three of the maps and the whole roster, from light props through
 // turboprops, jets and fighters to the airliners. A mission pays out when you land at the
 // destination and unlocks the next one. Airports are named by their (fixed-seed) codes.
 //

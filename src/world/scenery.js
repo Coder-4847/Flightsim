@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildSkyline, buildingMaterial, meshesFromPacks } from './buildings.js';
-import { buildInfrastructure } from './infraBuilder.js';
+import { buildInfrastructure, setWireLight } from './infraBuilder.js';
 import { roadMeshes } from './roads.js';
 import { Forest } from './trees.js';
 import { buildWater } from './water.js';
@@ -136,6 +136,7 @@ export class Scenery {
     this.forest.setSnow(Math.max(this.map.cfg.biome === 'snow' ? 0.35 : 0, cover * 0.8));
     // Landmark animation: turbines turn and face the wind, masts blink at dusk and night.
     this.landmarks.wind?.place(cam, dt, wind);
+    setWireLight(0.02 + 0.98 * (1 - night));
     this.seaside?.update(this.time, night);
     const vis = this.weather?.preset?.visibility ?? 1e5;
     this.renderer.getDrawingBufferSize(this.view);

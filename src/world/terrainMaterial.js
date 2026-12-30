@@ -112,6 +112,7 @@ void urbanSurface(vec2 p, float dens, float pix, inout vec3 col, inout float rou
     vec3 r1 = vec3(0.55, 0.27, 0.20); vec3 r2 = vec3(0.34, 0.34, 0.37); vec3 r3 = vec3(0.45, 0.33, 0.24); vec3 r4 = vec3(0.64, 0.58, 0.48);
     roof = lh < 0.3 ? r1 : lh < 0.55 ? r2 : lh < 0.8 ? r3 : r4;
     vec3 garden = mix(vec3(0.24, 0.38, 0.15), vec3(0.34, 0.44, 0.19), hash21(blk + lot * 3.1));
+    if (uBiome == 1) { garden = mix(vec3(0.70, 0.57, 0.40), garden, step(0.8, hash21(blk + lot * 5.3))); roof = mix(vec3(0.74, 0.65, 0.50), vec3(0.60, 0.50, 0.38), lh); }
     float built = step(hash21(blk * 3.7 + lot + 9.0), 0.35 + 0.5 * dens);
     vec2 inLot = fract(lotp);
     float house = built * step(0.18, inLot.x) * step(inLot.x, 0.82) * step(0.22, inLot.y) * step(inLot.y, 0.78);
@@ -199,8 +200,8 @@ void grassSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, flo
   // Mown grass around airports: lush, with wide mowing stripes.
   float mown = smoothstep(0.1, 0.55, z2.g);
   if (mown > 0.01) {
-    vec3 mc = mix(vec3(0.24, 0.42, 0.13), vec3(0.30, 0.48, 0.16), nv(p, 600.0)) * (0.94 + 0.12 * stripe(p.x * 0.866 + p.y * 0.5, 14.0, pix));
-    col = mix(col, mc, mown);
+    vec3 mc = mix(vec3(0.34, 0.45, 0.18), vec3(0.41, 0.51, 0.22), nv(p, 600.0)) * (0.94 + 0.12 * stripe(p.x * 0.866 + p.y * 0.5, 14.0, pix));
+    col = mix(col, mc, mown); gAerial *= 1.0 - 0.65 * mown;
     gBump.x *= 1.0 - 0.5 * mown;
   }
   // Woodland floor and canopy texture.
@@ -251,8 +252,12 @@ void grassSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, flo
 // ---- coast: the temperate ground plus beaches, dark volcanic rock and jungle greens ----------------------
 void coastSurface(vec2 p, vec3 N0, vec4 zone, vec4 z2, float h, float slope, float pix, float dCam) {
   grassSurface(p, N0, zone, z2, h, slope, pix, dCam);
-  float rough = gRough; vec3 col = gCol;
+  float rough = gRough; vec3 col = gCol * mix(vec3(0.70, 0.84, 0.78), vec3(1.0), smoothstep(0.02, 0.3, zone.r + zone.b));
   float open_ = 1.0 - smoothstep(0.03, 0.2, zone.b);
+  // Sea cliffs: bare rock breaks through on the steep shores.
+  float cliff = smoothstep(0.09, 0.2, slope + (nv(p, 47.0) - 0.5) * 0.12) * smoothstep(3.0, 9.0, h) * (1.0 - smoothstep(110.0, 210.0, h)) * open_;
+  vec3 rk = mix(vec3(0.30, 0.27, 0.23), vec3(0.50, 0.45, 0.37), nv(p + h * 1.7, 60.0)) * (0.82 + 0.3 * stripe(h + 9.0 * nv(p, 210.0), 7.0, pix));
+  col = mix(col, rk, cliff); lay(4, cliff); gAerial *= 1.0 - cliff;
   // Volcano: ash and lava above the tree line.
   float ash = smoothstep(780.0, 1050.0, h + (nw(p, 780.0) - 0.5) * 300.0);
   vec3 lava = mix(vec3(0.085, 0.075, 0.07), vec3(0.22, 0.15, 0.11), nv(p, 300.0) * 0.7 + 0.3 * nw(p, 41.0));

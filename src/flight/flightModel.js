@@ -560,6 +560,10 @@ export class FlightModel {
       if (sink > lim.hardLanding) dmg.landing = Math.min(1, dmg.landing + 0.5);
     }
     const strike = this.gear.strike;
+    // Any touch of open water ends the flight, before the airframe checks that describe hard ground.
+    if ((this.gear.weightOnWheels || this.gear.strikeLoad > 0) && this.world.isWater?.(this.pos.x, this.pos.z)) {
+      return this.#crash(Math.abs(this.vel.y) > 6 || this.vel.length() > 60 ? 'Crashed into the water' : 'Ditched in the water');
+    }
     if (strike) {
       const horizontal = Math.hypot(this.vel.x, this.vel.z);
       if (!this.strikeReported) {
@@ -575,9 +579,6 @@ export class FlightModel {
       this.gear.strike = null;
     } else if (this.gear.strikeLoad === 0) {
       this.strikeReported = false;
-    }
-    if ((this.gear.weightOnWheels || this.gear.strikeLoad > 0) && this.world.isWater?.(this.pos.x, this.pos.z)) {
-      return this.#crash(Math.abs(this.vel.y) > 6 || this.vel.length() > 60 ? 'Crashed into the water' : 'Ditched in the water');
     }
     if (this.pos.y < this.world.groundHeight(this.pos.x, this.pos.z) - 2) {
       return this.#crash('Crashed into terrain');

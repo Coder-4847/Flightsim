@@ -82,7 +82,7 @@ void main() {
     vec3 bed = vec3(0.62, 0.56, 0.42) * (0.85 + 0.3 * tx(p, 61.0).g);
     float reefs = smoothstep(0.585, 0.7, tx(p, 330.0).g * 0.6 + tx(p, 97.0).r * 0.4) * smoothstep(1.2, 3.0, depth) * smoothstep(16.0, 8.0, depth);
     bed = mix(bed, vec3(0.13, 0.15, 0.09), reefs * 0.7);
-    body = bed * T + vec3(0.004, 0.052, 0.085) * (1.0 - T);
+    body = (bed * T * 0.82 + vec3(0.005, 0.044, 0.078) * (1.0 - T)) * (0.7 + 0.3 * uLight);
     // Breakers rolling in over the shallows and the wash at the waterline.
     float ph = depth * 2.4 + uTime * 0.55 + 5.0 * tx(p, 420.0).r + 1.4 * tx(p, 60.0).g;
     float roll = pow(0.5 + 0.5 * sin(ph), 7.0) * smoothstep(3.4, 1.2, depth) * smoothstep(0.1, 0.5, tx(p + uTime, 170.0).r);

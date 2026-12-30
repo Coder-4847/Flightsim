@@ -58,6 +58,8 @@ const VERT = /* glsl */`
     } else if (mode == 4) {
       inten *= step(fract(uTime * 1.0), 0.07) * 3.5;
     }
+    // Hundreds of lamps share a few pixels from afar: dim them so a distant airport glows rather than glares, and by day vanishes.
+    if (mode != 1 && mode != 2) inten *= mix(smoothstep(6500.0, 2500.0, dcam), min(1.0, pow(4500.0 / dcam, 1.3)), uNight);
     float dl = length(dirW);
     if (dl > 0.01 && aParam.z > 0.0) {
       float c = max(dot(v, dirW / dl), 0.0);

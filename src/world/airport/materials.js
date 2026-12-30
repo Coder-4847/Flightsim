@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyAtmosphere } from '../../scene/atmosphere.js';
+import { applyAtmosphere, depthBias } from '../../scene/atmosphere.js';
 import * as TX from './textures.js';
 
 /** 0 dry .. 1 soaked: darkens pavement and marks it as reflective for the screen-space reflections. */
@@ -57,6 +57,8 @@ export function surfaceMaterial(kind, tint = 1, { roughness = 0.94 } = {}) {
     grass: { tile: 12, crack: 0, tone: 0.55 }, dirt: { tile: 12, crack: 0, tone: 0.5 }, snow: { tile: 12, crack: 0, tone: 0.18 },
   }[kind];
   const mat = new THREE.MeshStandardMaterial({ color: tint instanceof THREE.Color ? tint : new THREE.Color().setScalar(tint), roughness, metalness: 0, vertexColors: true });
+  // Layers lie a few centimetres apart, too little to sort at a distance: each is also nudged towards the camera.
+  const bias = kind === 'asphalt' ? 0.0011 : kind === 'concrete' ? 0.0013 : 0.0006;
   const uniforms = {
     uTex: { value: tex }, uMacro: { value: TX.macroTexture() }, uCrack: { value: TX.crackTexture() },
     uTile: { value: cfg.tile }, uCrackAmt: { value: cfg.crack }, uToneAmt: { value: cfg.tone }, uCrackTile: { value: 19 },
@@ -79,9 +81,10 @@ export function surfaceMaterial(kind, tint = 1, { roughness = 0.94 } = {}) {
     float cv = clamp(normalize(cameraPosition - vFogWPos).y, 0.0, 1.0);
     gl_FragColor.a = 1.0 - uWetA * uPaved * mix(0.35, 1.0, puddle) * (0.04 + 0.96 * pow(1.0 - cv, 5.0));
   }`);
+    depthBias(shader, bias);
     applyAtmosphere(shader);
   };
-  mat.customProgramCacheKey = () => 'airport-surface';
+  mat.customProgramCacheKey = () => `airport-surface-${bias}`;
   return mat;
 }
 
@@ -104,6 +107,7 @@ export function paintMaterial(color, { glyph = false, rough = 0.78 } = {}) {
         float wn2 = texture2D(uMacro, vW / 1.9 + 0.3).g;
         float wear = smoothstep(0.12, 0.5, wn1 * 0.75 + wn2 * 0.55 - 0.18);
         diffuseColor.rgb *= mix(0.52, 1.0, wear);`);
+    depthBias(shader, 0.0021);
     applyAtmosphere(shader);
   };
   mat.customProgramCacheKey = () => `airport-paint-${glyph ? 'g' : 'p'}`;
@@ -112,7 +116,9 @@ export function paintMaterial(color, { glyph = false, rough = 0.78 } = {}) {
 
 /** Decal with an alpha texture (rubber, wear streak). */
 export function decalMaterial(map, color = 0x050505, { opacity = 1 } = {}) {
-  return new THREE.MeshStandardMaterial({ map, color, roughness: 1, transparent: true, opacity, depthWrite: false, vertexColors: true });
+  const mat = new THREE.MeshStandardMaterial({ map, color, roughness: 1, transparent: true, opacity, depthWrite: false, vertexColors: true });
+  mat.onBeforeCompile = (shader) => { depthBias(shader, 0.0017); applyAtmosphere(shader); };
+  return mat;
 }
 
 /** Per-airport palette and tints derived from the seed. */

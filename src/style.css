@@ -293,7 +293,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ---- map select and flight setup ------------------------------------------------ */
 .select-card.wide { width: min(1180px, 100%); }
-.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.map-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
 .map-card {
   appearance: none; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px;
   border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); transition: border-color var(--ease), background var(--ease);

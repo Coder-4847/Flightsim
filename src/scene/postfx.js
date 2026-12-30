@@ -107,7 +107,7 @@ void main() {
   if (!sky) {
 #if SSR_STEPS > 0
     float refl = clamp(1.0 - src.a, 0.0, 1.0);
-    refl *= smoothstep(9000.0, 5000.0, w);
+    refl *= smoothstep(1500.0, 600.0, w); // farther away the march is too coarse for trees and houses
     if (refl > 0.02) col = reflections(col, refl, uCam + rd * dist, rd, w);
 #endif
     if (uHasAO > 0.5) col *= mix(1.0, textureLod(uAO, vUv, 0.0).r, 0.85);

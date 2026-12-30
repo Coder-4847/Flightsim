@@ -4,7 +4,7 @@ Colour keeps the scan's small detail but has its broad light and dark areas even
 import sys, os, glob
 import numpy as np
 from PIL import Image, ImageFilter
-NAMES = 'leafy_grass aerial_grass_rock forrest_ground_01 brown_mud_03 rock_face_03 gravel_ground_01 aerial_rocks_02 sand_01 gravelly_sand cliff_side coast_sand_03 mud_cracked_dry_03 snow_02 snow_03 rock_boulder_dry coast_sand_01'.split()
+NAMES = 'leafy_grass aerial_grass_rock forrest_ground_01 brown_mud_03 rock_face_03 gravel_ground_01 sand_01 gravelly_sand cliff_side coast_sand_03 mud_cracked_dry_03 snow_02 snow_03 rock_boulder_dry coast_sand_01'.split()
 src, dst = sys.argv[1:3]
 def blur(a, r):
     n = a.shape[0]

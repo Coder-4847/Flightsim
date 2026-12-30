@@ -198,7 +198,7 @@ function conifer({ seed, height, base, radius, tiers, per, bark, lo, hi, droop =
 
 function palmTree(seed, height, fronds) {
   const b = new Build(seed);
-  const L = rgb('#2f5a1e'); const HI = rgb('#8dbb48');
+  const L = rgb('#2f5a1e'); const HI = rgb('#6f9640');
   const top = V(height * 0.12, height, height * 0.03);
   b.tube([V(0, -0.4, 0), V(height * 0.02, height * 0.35, 0), V(height * 0.06, height * 0.7, height * 0.01), top], [0.34, 0.24, 0.2, 0.22], 6, rgb('#9a8262'));
   for (let i = 0; i < fronds; i++) {
@@ -210,7 +210,7 @@ function palmTree(seed, height, fronds) {
 }
 
 const BUILDERS = {
-  oak: () => broadleaf({ seed: 3, trunk: [5.2, 0.5, 0.3], bark: '#6b5a48', lo: '#1f3a12', hi: '#7ba33f', cards: 84, size: 3.1, blobs: [[0, 8.2, 0, 3.3], [2.4, 6.6, 0.8, 2.5], [-2.1, 6.9, -1.3, 2.5], [0.4, 6.2, -2.4, 2.1], [-0.8, 6.0, 2.4, 2.2]] }),
+  oak: () => broadleaf({ seed: 3, trunk: [5.2, 0.5, 0.3], bark: '#6b5a48', lo: '#1c3512', hi: '#6d9440', cards: 84, size: 3.1, blobs: [[0, 8.2, 0, 3.3], [2.4, 6.6, 0.8, 2.5], [-2.1, 6.9, -1.3, 2.5], [0.4, 6.2, -2.4, 2.1], [-0.8, 6.0, 2.4, 2.2]] }),
   poplar: () => broadleaf({ seed: 5, trunk: [4, 0.32, 0.2], bark: '#7d705c', lo: '#274a18', hi: '#8cb34a', cards: 66, size: 2.3, blobs: [[0, 5, 0, 1.7], [0.2, 8, 0, 1.9], [-0.1, 11, 0.1, 1.7], [0, 14, 0, 1.3], [0, 16.4, 0, 0.8]] }),
   spruce: () => conifer({ seed: 7, height: 17, base: 1.6, radius: 3.7, tiers: 11, per: 8, bark: '#5a4838', lo: '#0c2415', hi: '#4a8246' }),
   pine: () => conifer({ seed: 9, height: 16, base: 6.5, radius: 3.6, tiers: 7, per: 7, bark: '#8a5f3e', lo: '#1c3a1a', hi: '#6b9a48', droop: 0.12, lift: 0.22 }),

@@ -150,6 +150,7 @@ export function roadData(tile, map) {
     const u0 = col / 4 + 0.004;
     const u1 = (col + 1) / 4 - 0.004;
     let along = 0;
+    let here = null; // the previous road point
     let prev = null; // previous ribbon cross-section start index, or null when the strip is broken
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
@@ -176,7 +177,13 @@ export function roadData(tile, map) {
         const dist = along + segLen * t;
         if (x < x0 || x > x1 || z < z0 || z > z1 || inLake(map, x, z)) { prev = null; continue; }
         const y = roadHeight(map, x, z, heightIn(tile, x, z), info);
-        if (info.bridge && k % 2 === 0) bridgeBoxes.push({ x, z, top: y, bottom: info.bottom, nx, nz, w: road.width, ang: Math.atan2(nx, -nz), pier: info.pier });
+        // One deck section from the previous cross-section to this one, following its direction and slope.
+        const last = prev === null ? null : here;
+        here = { x, y, z, bridge: info.bridge };
+        if (last && (last.bridge || info.bridge)) {
+          const hd = Math.hypot(x - last.x, z - last.z) || 1;
+          bridgeBoxes.push({ x: (x + last.x) / 2, z: (z + last.z) / 2, top: (y + last.y) / 2, bottom: info.bottom, w: road.width, ex: (z - last.z) / hd, ez: -(x - last.x) / hd, yaw: Math.atan2(x - last.x, z - last.z), pitch: -Math.atan2(y - last.y, hd), len: Math.hypot(hd, y - last.y) + road.width * 0.12, pier: info.pier && k % 2 === 0 });
+        }
         positions.push(x + nx * half, y, z + nz * half, x - nx * half, y, z - nz * half);
         const v = dist / REPEAT;
         uvs.push(u0, v, u1, v);
@@ -209,17 +216,17 @@ export function roadData(tile, map) {
   if (bridgeBoxes.length) {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
     const mats = [];
-    const LEN = STEP * 2.06;
     for (const b of bridgeBoxes) {
-      q.setFromAxisAngle(up, b.ang);
+      q.setFromEuler(new THREE.Euler(b.pitch, b.yaw, 0, 'YXZ'));
       const w = b.w + 2.4;
       const put = (x, y, z, sx, sy, sz) => mats.push(...m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)).elements);
-      put(b.x, b.top - 0.75, b.z, w, 1.3, LEN);
-      for (const s of [-1, 1]) put(b.x + b.nx * s * (w / 2 - 0.2), b.top + 0.45, b.z + b.nz * s * (w / 2 - 0.2), 0.35, 0.9, LEN);
+      put(b.x, b.top - 0.75, b.z, w, 1.3, b.len);
+      for (const s of [-1, 1]) put(b.x + b.ex * s * (w / 2 - 0.2), b.top + 0.45, b.z + b.ez * s * (w / 2 - 0.2), 0.35, 0.9, b.len);
       const ph = b.top - b.bottom - 1.2;
-      if (b.pier && ph > 0.5) { put(b.x, b.bottom + ph / 2, b.z, w * 0.42, ph, 2.4); put(b.x, b.top - 1.9, b.z, w * 0.86, 1.2, 3); }
+      if (b.pier && ph > 0.5) {
+        q.setFromEuler(new THREE.Euler(0, b.yaw, 0));
+        put(b.x, b.bottom + ph / 2, b.z, w * 0.42, ph, 2.4); put(b.x, b.top - 1.9, b.z, w * 0.86, 1.2, 3); }
     }
     bridge = new Float32Array(mats);
   }

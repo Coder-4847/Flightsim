@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AircraftView } from '../aircraft/aircraftView.js';
+import { acquireSheet, airframeMaterial, assemble, glassMaterial, glowSprite, loadAirframe } from '../aircraft/airframe.js';
 import { getAircraft } from '../aircraft/index.js';
 
 // Shared AI aircraft models. Each type (and livery variant) is built once; instances are clones
@@ -19,117 +19,43 @@ const VARIANTS = {
   citation: [{}, { stripe: '#b8561c', stripe2: '#2b3a4a' }],
 };
 
-const cache = new Map();
+const cache = new Map(); // key -> { spec, lod (null while loading), waiting: [root] }
+const materials = new Set(); let night = 0;
 
-// Plain-colour parts of every aircraft (paint, engines, struts, tyres, intakes ...) are merged into two shared
-// vertex-coloured materials, so a baked aircraft needs about five draw calls instead of twenty. Textured skin,
-// transparent glass and glowing windows keep their own materials.
-let flatMat = null; let flatMetalMat = null; let glassMat = null; let windowMat = null;
-function flatMaterials() {
-  if (!flatMat) {
-    glassMat = new THREE.MeshStandardMaterial({ color: 0x28435c, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0.55, depthWrite: false });
-    windowMat = new THREE.MeshStandardMaterial({ color: 0x1a2531, roughness: 0.1, metalness: 0.6, emissive: 0xffd9a0, emissiveIntensity: 0 });
-    glassMat.userData.shared = true; windowMat.userData.shared = true;
-    flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide });
-    flatMetalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.8, side: THREE.DoubleSide });
-    flatMat.userData.shared = true; flatMetalMat.userData.shared = true;
+/** Cabin windows of every traffic aircraft glow after dark (0 = day .. 1 = night). */
+export function setFleetNight(level) { night = level; for (const m of materials) m.userData.uniforms.uNight.value = 0.95 * level; }
+
+const _axis = new THREE.Vector3();
+/** Put the moving parts of one level where they belong on a parked (gear down) or flying (gear up) aircraft. */
+function pose(level, gearUp) {
+  for (const o of level.nodes.values()) {
+    const d = o.userData.def;
+    if (gearUp && ['gear', 'strut', 'wheel'].includes(d.kind)) o.visible = false;
+    if (d.kind === 'ventral' || d.kind === 'booster') o.visible = false;
+    if (d.kind === 'gearDoor' && !gearUp && d.data?.stay) o.quaternion.setFromAxisAngle(_axis.set(...d.axis), d.data.open * Math.PI / 180);
   }
-  return [flatMat, flatMetalMat, glassMat, windowMat];
 }
 
-/** Cabin windows of every baked aircraft glow after dark (0 = day .. 1 = night). */
-export function setFleetNight(level) { flatMaterials(); windowMat.emissiveIntensity = 0.9 * level; }
-
-const glows = (m) => m.emissive && m.emissive.getHex() !== 0;
-const isPlain = (m) => !m.map && !m.transparent && !glows(m) && !m.alphaTest && m.color;
-
-/** Position, normal and uv (plus the material colour for plain parts) in the group's local space: mergeable with any other. */
-function bakedGeometry(mesh, withColor) {
-  const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-  for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-  if (!g.attributes.normal) g.computeVertexNormals();
-  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  g.applyMatrix4(mesh.matrixWorld);
-  if (withColor) {
-    const c = mesh.material.color; const n = g.attributes.position.count;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  }
-  return g;
-}
-
-/**
- * Collapse one LOD level (a rigged hierarchy of dozens of meshes) into a few meshes, plus its light
- * sprites. AI aircraft never animate, so this cuts draw calls by an order of magnitude.
- */
-function bakeLevel(level, withSprites) {
-  level.updateMatrixWorld(true);
-  const groups = new Map(); // key (material or 'flat'/'metal') -> geometries
-  const sprites = [];
-  const [flat, flatMetal, glass, windowM] = flatMaterials();
-  level.traverse((o) => {
-    if (o.isSprite) { if (withSprites) sprites.push(o); }
-    else if (o.isMesh && o.visible) {
-      const m = o.material;
-      let key = m; let color = false;
-      if (isPlain(m)) { key = m.metalness >= 0.5 ? flatMetal : flat; color = true; }
-      else if (m.transparent) key = glass;
-      else if (glows(m)) key = windowM;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(bakedGeometry(o, color));
-    }
+/** Traffic aircraft never animate, so one level of detail becomes two meshes (skin and glass) plus its lights. */
+function flatten(level, head, mats) {
+  const lists = { main: [], glass: [] }; const lamps = []; level.group.updateMatrixWorld(true);
+  const shown = (o) => { for (let n = o; n; n = n.parent) if (!n.visible) return false; return true; };
+  level.group.traverse((o) => {
+    if (!o.isMesh || !shown(o)) return; const src = o.geometry; const g = new THREE.BufferGeometry();
+    for (const n of ['position', 'normal', 'uv', 'aTint', 'aFin']) g.setAttribute(n, n === 'position' || n === 'normal' ? src.attributes[n].clone() : src.attributes[n]);
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(src.index.array), 1)); g.applyMatrix4(o.matrixWorld); lists[o.material === mats.glass ? 'glass' : 'main'].push(g);
   });
   const out = new THREE.Group();
-  for (const [material, geos] of groups) {
-    const merged = mergeGeometries(geos);
-    if (!merged) continue;
-    merged.computeBoundingSphere();
-    out.add(new THREE.Mesh(merged, material));
-  }
-  // light sprites become one Points object (one draw call instead of one per light)
-  if (sprites.length) {
-    const pos = new Float32Array(sprites.length * 3); const col = new Float32Array(sprites.length * 3);
-    const p = new THREE.Vector3(); const sc = new THREE.Vector3(); const q = new THREE.Quaternion();
-    let size = 0;
-    sprites.forEach((sp, i) => {
-      sp.matrixWorld.decompose(p, q, sc);
-      pos.set([p.x, p.y, p.z], i * 3);
-      const c = sp.material.color ?? new THREE.Color(1, 1, 1);
-      col.set([c.r, c.g, c.b], i * 3);
-      size = Math.max(size, sc.x);
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const src = sprites[0].material;
-    const m = new THREE.PointsMaterial({
-      size: size * 1.7, sizeAttenuation: true, vertexColors: true, map: src.map, transparent: true, depthWrite: false,
-      blending: src.blending ?? THREE.AdditiveBlending,
-    });
-    m.userData.shared = true;
-    const pts = new THREE.Points(g, m);
-    pts.frustumCulled = false;
-    out.add(pts);
+  for (const [k, list] of Object.entries(lists)) { if (!list.length) continue; const g = mergeGeometries(list); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, mats[k]); if (k === 'glass') mesh.renderOrder = 2; out.add(mesh); }
+  for (const l of head.lights) if (['nav', 'tail'].includes(l.kind)) for (const side of Math.abs(l.pos[2]) < 0.01 ? [1] : [1, -1]) lamps.push([l.pos[0], l.pos[1], l.pos[2] * side, l.kind === 'tail' ? 0xffffff : side > 0 ? 0x30ff66 : 0xff2a2a]);
+  if (lamps.length) {
+    const c = new THREE.Color(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => l.slice(0, 3)), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(lamps.flatMap((l) => c.set(l[3]).toArray()), 3));
+    const pts = new THREE.Points(g, lampMaterial()); pts.frustumCulled = false; out.add(pts);
   }
   return out;
 }
-
-function bakeView(view, maxRange, gearUp) {
-  if (gearUp) {
-    for (const rig of view.rigs) {
-      if (rig.gear.nose) rig.gear.nose.leg.visible = false;
-      for (const main of rig.gear.mains) main.leg.visible = false;
-      for (const door of rig.gear.doors) door.pivot.visible = false;
-    }
-  }
-  const lod = new THREE.LOD();
-  view.lod.levels.forEach((level, i) => lod.addLevel(bakeLevel(level.object, i !== 1), level.distance));
-  lod.addLevel(new THREE.Group(), maxRange); // beyond this the aircraft is not drawn at all
-  const root = new THREE.Group();
-  root.add(lod);
-  return root;
-}
+let lampMat = null;
+function lampMaterial() { lampMat ??= new THREE.PointsMaterial({ size: 1.9, sizeAttenuation: true, vertexColors: true, map: glowSprite(0xffffff, 1).material.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }); return lampMat; }
 
 /** Fake registrations so parked aircraft are not all the same airframe. */
 function registration(spec, n) {
@@ -137,27 +63,34 @@ function registration(spec, n) {
   return `N${100 + ((n * 37) % 800)}${letters[(n * 7) % letters.length]}${letters[(n * 11 + 3) % letters.length]}`;
 }
 
-/** A parked/flying model for `id`, variant `n` (wraps). Returns { root, spec }. */
+// Models are prepared one after the other with a pause in between, so a full apron never stops the game.
+let queue = Promise.resolve();
+const pause = () => new Promise((r) => { setTimeout(r, 12); });
+async function prepare(entry, id, gearUp) {
+  const { spec } = entry; const heads = await Promise.all([loadAirframe(id, 1), loadAirframe(id, 2)]);
+  await pause(); const base = `${id}:${entry.vi}`; let mats = paints.get(base);
+  if (!mats) { const sheet = acquireSheet(spec, heads[0], 1024); const main = airframeMaterial(sheet, heads[0].meta.wear ?? 0.1, spec.geometry.length); mats = { main, glass: glassMaterial(heads[0].meta.glass) }; main.userData.uniforms.uNight.value = 0.95 * night; materials.add(main); paints.set(base, mats); await pause(); }
+  const L = spec.geometry.length; const lod = new THREE.LOD();
+  for (const [k, head] of heads.entries()) { const level = assemble(head, mats); pose(level, gearUp); lod.addLevel(flatten(level, head, mats), k ? L * 11 : 0); await pause(); }
+  lod.addLevel(new THREE.Group(), L * 160); // beyond this the aircraft is not drawn at all
+  entry.lod = lod; for (const root of entry.waiting.splice(0)) fill(root, lod);
+}
+const paints = new Map();
+function fill(root, lod) { const c = lod.clone(); for (const l of c.levels) l.object.traverse((o) => { if (o.isMesh && o.renderOrder === 0) o.castShadow = true; }); root.add(c); }
+
+/** Resolves when all requested traffic models are ready (or after `limit` ms). */
+export const fleetReady = (limit = 5000) => Promise.race([queue, new Promise((r) => { setTimeout(r, limit); })]);
+
+/** A parked/flying model for `id`, variant `n` (wraps). Returns { root, spec }; the model appears in `root` once loaded. */
 export function createTrafficModel(id, n = 0, { gearUp = false } = {}) {
-  const base = getAircraft(id);
-  const variants = VARIANTS[id] ?? [{}];
-  const vi = ((n % variants.length) + variants.length) % variants.length;
-  const key = `${id}:${vi}:${n % 5}:${gearUp ? 'u' : 'd'}`;
+  const base = getAircraft(id); const variants = VARIANTS[id] ?? [{}]; const vi = ((n % variants.length) + variants.length) % variants.length; const key = `${id}:${vi}:${gearUp ? 'u' : 'd'}`;
   let entry = cache.get(key);
   if (!entry) {
-    const spec = { ...base, registration: registration(base, n), livery: { ...base.livery, ...variants[vi] } };
-    const view = new AircraftView(spec, null);
-    entry = { source: bakeView(view, spec.geometry.length * 160, gearUp), spec };
-    cache.set(key, entry);
+    entry = { spec: { ...base, registration: registration(base, vi + 1), livery: { ...base.livery, ...variants[vi] } }, vi, lod: null, waiting: [] }; cache.set(key, entry);
+    queue = queue.then(() => prepare(entry, id, gearUp)).catch((e) => { console.warn('traffic model', key, e); cache.delete(key); });
   }
-  const root = entry.source.clone();
-  // Lights stay on but do not blink (sprites share materials across clones).
+  const root = new THREE.Group(); if (entry.lod) fill(root, entry.lod); else entry.waiting.push(root);
   return { root, spec: entry.spec };
-}
-
-export function disposeFleetCache() {
-  for (const { source } of cache.values()) source.traverse((o) => { o.geometry?.dispose?.(); });
-  cache.clear();
 }
 
 /** Orient a model so its nose points along `heading` degrees (0 = north). */

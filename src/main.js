@@ -5,7 +5,7 @@ import { GameState, StateMachine } from './core/stateMachine.js';
 import { watchModes } from './game/modes.js';
 import { GFX_PRESETS, applyGfxPreset, detectPreset, lowerPreset, watchGraphics } from './scene/graphics.js';
 import { FlightSession } from './game/session.js';
-import { setColorBlind } from './aircraft/cockpit/instruments.js';
+import { setColorBlind } from './aircraft/panels/instruments.js';
 import { Input } from './input/input.js';
 import { FlightScene } from './scene/flightScene.js';
 import { Keybinds } from './storage/keybinds.js';
@@ -120,7 +120,8 @@ function boot() {
   let crashTimer = 0;
   const showCrash = (reason, note = '') => {
     clearTimeout(crashTimer);
-    crashTimer = setTimeout(() => flightHud.setCrash(reason, note), 4800);
+    const c = session.model?.crashed ?? {}; const falling = !c.survived && c.agl > 60; // a break-up in the air takes its time
+    crashTimer = setTimeout(() => flightHud.setCrash(reason, note, c), c.survived ? 1600 : falling ? 9500 : 6500);
   };
   const clearCrash = () => { clearTimeout(crashTimer); flightHud.setCrash(null); };
   const restartFlight = () => {
@@ -335,7 +336,7 @@ function boot() {
   function updateHud() {
     const m = session.model;
     const tel = m.telemetry;
-    engineSound.update(0.05, tel, session.cameras.mode === 'cockpit');
+    engineSound.update(0.05, tel);
     flightHud.update(tel, {
       fixedGear: !m.spec.gear.retractable,
       assist: settings.get('flightAssist'),
@@ -352,13 +353,16 @@ function boot() {
     for (const e of events) {
       if (e.type === 'touchdown') { flightHud.showTouchdown(e); audio.touchdown(e.sink ?? 0); }
       else if (e.type === 'strike') flightHud.showToast('Airframe strike! Check your pitch attitude');
-      else if (e.type === 'crash') { session.beginCrash(); showCrash(e.reason); input.releaseAll(); audio.crash(); }
+      else if (e.type === 'damage') {
+        session.onDamage(e); flightHud.showToast(e.text); audio.damage(e);
+      } else if (e.type === 'crash') { session.beginCrash(); showCrash(e.reason); input.releaseAll(); if (!e.survived) audio.crash(); }
       else if (e.type === 'failure') flightHud.onFailure(e);
     }
   }
 
   // ---- game-mode results -----------------------------------------------------
   const showDebrief = (res) => {
+    clearTimeout(crashTimer);
     const buttons = [];
     const again = () => { pendingDebrief = false; restartFlight(); };
     if (res.mode === 'free') {
@@ -504,7 +508,6 @@ function boot() {
     if (!state.is(GameState.FLYING)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
-    session.cameras.head.dragging = true;
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -524,7 +527,6 @@ function boot() {
   const endDrag = (e) => {
     pointers.delete(e.pointerId);
     pinchDist = 0;
-    if (!pointers.size) session.cameras.head.dragging = false;
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);

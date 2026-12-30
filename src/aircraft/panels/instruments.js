@@ -1,4 +1,4 @@
-// Canvas 2D instrument painters used by every cockpit. All draw into a given context, in
+// Canvas 2D instrument painters used by the dashboards. All draw into a given context, in
 // pixels, from the telemetry snapshot produced by FlightModel.telemetry.
 
 const DEG = Math.PI / 180;

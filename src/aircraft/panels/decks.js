@@ -1,7 +1,7 @@
-import { DISPLAYS, monochrome, sub } from './displays.js';
+import { DISPLAYS, monochrome } from './displays.js';
 
-// The instrument deck of every aircraft, modelled on the real one. The dashboard along the bottom of the screen and the
-// cockpits of the special aircraft both draw it.
+// The instrument deck of every aircraft, modelled on the real one. The dashboard along the bottom of the screen
+// draws it.
 //   name     what the panel is called
 //   theme    colours of the panel (see .dash[data-deck] in style.css): paint, trim (accent), text, screen frame
 //   items    left to right: {s: display, w: width} for a screen, or {d: [displays]} for a column of one or two dials
@@ -52,16 +52,4 @@ export function paintDisplay(ctx, id, w, h, t, m, deck) {
   DISPLAYS[id](ctx, w, h, t, m);
   const tint = deck?.mono?.[id];
   if (tint) monochrome(ctx, w, h, tint);
-}
-
-/** Draw a whole deck into one canvas (the 3D cockpits). */
-export function drawDeck(ctx, w, h, t, m, deck) {
-  ctx.fillStyle = deck.theme.dark; ctx.fillRect(0, 0, w, h);
-  const pad = h * 0.03; const dial = (h - pad * 3) / 2;
-  const widths = deck.items.map((it) => (it.s ? it.w : 0)); const nD = deck.items.filter((it) => it.d).length;
-  const room = w - pad * (deck.items.length + 1) - nD * dial; const total = widths.reduce((a, b) => a + b, 0) || 1;
-  let x = pad;
-  for (const it of deck.items) {
-    if (it.s) { const ww = Math.min((room * it.w) / total, h * 3); ctx.fillStyle = '#000'; ctx.fillRect(x - 2, pad - 2, ww + 4, h - pad * 2 + 4); sub(ctx, it.s, x, pad, ww, h - pad * 2, t, m); x += ww + pad; } else { it.d.forEach((id, i) => sub(ctx, id, x, pad + i * (dial + pad), dial, dial, t, m)); x += dial + pad; }
-  }
 }

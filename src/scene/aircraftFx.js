@@ -251,12 +251,8 @@ export class AircraftFx {
     const L = spec.geometry.length; const b = spec.wing.span;
     this.cone = vapourCone(L, b);
     view.root.add(this.cone);
-    const nav = view.rigs[0].lights.nav[0];
-    this.tip = nav && !view.rigs[0].swing ? new THREE.Vector3(nav.position.x, nav.position.y, Math.abs(nav.position.z)) : new THREE.Vector3(-L * 0.1, spec.geometry.wingHeight ?? 0, b / 2);
-    const eng = spec.engines.positions;
-    const tail = (s) => { const list = eng.filter((e) => Math.sign(e.z || s) === s); return new THREE.Vector3(-L * 0.42, list.reduce((a, e) => a + e.y, 0) / list.length, list.reduce((a, e) => a + e.z, 0) / list.length); };
-    this.exits = eng.length === 1 ? [new THREE.Vector3(-L * 0.45, eng[0].y, 0)] : [tail(-1), tail(1)];
-    const lights = view.rigs[0].lights.nav; this.tips = [1, -1].map((s) => lights.find((l) => Math.sign(l.position.z) === s && Math.abs(l.position.z) > b * 0.15) ?? null);
+    this.tip = new THREE.Vector3(-L * 0.1, spec.geometry.wingHeight ?? 0, b / 2);
+    this.exits = view.exits();
     this.jet = !['piston', 'turboprop'].includes(spec.engines.spec.type);
     this.trails = new Map(); // emitter id -> last world position
     this.flares = []; this.drops = []; this.wheels = [0, 0, 0];
@@ -289,14 +285,11 @@ export class AircraftFx {
         this.flares.push({ p: _p.set(-this.spec.geometry.length * 0.3, -0.6, side * 0.8).applyQuaternion(root.quaternion).add(root.position).clone(), v: _v.clone(), t: -i * 0.09, life: 4.2 });
       }
     } else if (e === 'separate' || e === 'ventral') {
-      const src = e === 'separate' ? this.view.rigs[0].spots.booster : null;
-      const mesh = src ? src.clone(true) : new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 0.3), this.view.mats.plain);
-      mesh.visible = true;
-      mesh.traverse((o) => { if (o.isMesh && o.material.blending === THREE.AdditiveBlending) o.visible = false; });
-      mesh.position.copy(src ? root.position : _p.set(-5, -1.1, 0).applyQuaternion(root.quaternion).add(root.position)); mesh.quaternion.copy(root.quaternion);
+      const src = this.view.parts(e === 'separate' ? 'booster' : 'ventral')[0] ?? null;
+      if (!src) return; src.updateWorldMatrix(true, true); const mesh = src.clone(true); src.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.visible = true; mesh.traverse((o) => { if (o.isSprite) o.visible = false; });
       this.group.add(mesh);
-      this.drops.push({ mesh, v: model.vel.clone().add(_v.set(src ? -14 : -4, src ? -2 : -6, 0).applyQuaternion(root.quaternion)), w: new THREE.Vector3(0.1, 0.05, src ? 0.25 : 1.4), t: 0 });
-      for (let i = 0; i < 10; i++) this.puffs.add(_p.set(src ? -2.6 : -5, src ? 0 : -1, (Math.random() - 0.5) * 1.5).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.7), 1.2, 0.8, 5, 1, 1, 1, 0.5);
+      this.drops.push({ mesh, v: model.vel.clone().add(_v.set(e === 'separate' ? -14 : -4, e === 'separate' ? -2 : -6, 0).applyQuaternion(root.quaternion)), w: new THREE.Vector3(0.1, 0.05, e === 'separate' ? 0.25 : 1.4), t: 0 });
+      for (let i = 0; i < 10; i++) this.puffs.add(_p.set(e === 'separate' ? -2.6 : -5, e === 'separate' ? 0 : -1, (Math.random() - 0.5) * 1.5).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.7), 1.2, 0.8, 5, 1, 1, 1, 0.5);
     } else if (e === 'unstart') {
       for (let i = 0; i < 6; i++) this.puffs.add(_p.copy(this.exits[0]).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.8), 0.35, 1.2, 5, 1, 0.55, 0.2, 0.9, 1);
     }
@@ -326,7 +319,7 @@ export class AircraftFx {
     // ---- vapour from hard manoeuvres in thick, damp air ----
     const damp = smooth(6500, 2500, alt);
     const pull = crashed ? 0 : damp * Math.max(smooth(3.6, 7, Math.abs(t.nz)), smooth(11, 20, t.alpha) * smooth(70, 110, V) * 0.8);
-    this.tips.forEach((l, i) => { // the navigation lights sit on the wing tips and move with swing wings
+    view.tips.forEach((l, i) => { // the navigation lights sit on the wing tips and move with swing wings
       if (l) l.getWorldPosition(_p); else _p.set(this.tip.x, this.tip.y, this.tip.z * (i ? -1 : 1)).applyQuaternion(root.quaternion).add(root.position);
       this.ribbons.feed(2 + i, _p, 0.6 * pull, 1.1, 0.07, 0.32, V);
     });
@@ -335,7 +328,7 @@ export class AircraftFx {
       for (let i = 0; i < n; i++) puffs.add(_p.set(-spec.wing.chord * (0.1 + Math.random() * 0.4), (this.tip.y ?? 0) + 0.35, (Math.random() - 0.5) * b * 0.75).applyQuaternion(root.quaternion).add(root.position), _d.copy(model.vel).multiplyScalar(0.9), 0.22, 0.9, 2.6, 1, 1, 1, 0.34 * pull);
     }
     const M = t.mach; const cone = crashed ? 0 : smooth(0.93, 0.985, M) * smooth(1.07, 1.01, M) * smooth(9000, 3500, alt);
-    this.cone.visible = cone > 0.02 && !view.cockpitActive; this.cone.material.uniforms.uK.value = cone * 0.75;
+    this.cone.visible = cone > 0.02; this.cone.material.uniforms.uK.value = cone * 0.75;
 
     // ---- smoke system and rocket trails ----
     const smoke = sp.on.smoke && !crashed;
@@ -352,7 +345,7 @@ export class AircraftFx {
     // ---- wheels: a puff as each tyre spins up; skids scrape sparks and dust ----
     const w = model.gear.wheels;
     [spec.gear.nose, spec.gear.mainLeft, spec.gear.mainRight].forEach((g, i) => {
-      const down = w[i].compression > 0.004 && !crashed; const was = this.wheels[i]; this.wheels[i] = down ? 0 : was + dt;
+      const down = w[i].compression > 0.004 && !w[i].gone && !crashed; const was = this.wheels[i]; this.wheels[i] = down ? 0 : was + dt;
       if (!down) return;
       const wet = this.water(root.position.x, root.position.z);
       const at = () => _p.set(g.x + (Math.random() - 0.5), g.y + 0.1, g.z + (Math.random() - 0.5) * 0.6).applyQuaternion(root.quaternion).add(root.position);

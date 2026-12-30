@@ -18,11 +18,11 @@ export const SYSTEMS = [
 export const PRESETS = {
   arcade: {
     perEngine: false, manualFlaps: false, manualGear: false, atc: false, fuel: false, checklists: false,
-    failures: false, fullWeather: false, damage: true, cockpitCam: true, realism: 'arcade',
+    failures: false, fullWeather: false, damage: true, realism: 'arcade',
   },
   simulation: {
     perEngine: true, manualFlaps: true, manualGear: true, atc: true, fuel: true, checklists: true,
-    failures: true, fullWeather: true, damage: true, cockpitCam: true, realism: 'full',
+    failures: true, fullWeather: true, damage: true, realism: 'full',
   },
 };
 

@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import { AircraftView } from '../aircraft/aircraftView.js';
-import { disposeObject } from '../aircraft/dispose.js';
-import { createCockpit } from '../aircraft/cockpit/index.js';
 import { specWithLivery } from '../progress/catalog.js';
 import { specWithTuning } from '../progress/tuning.js';
 import { buildMap, getAirport } from '../world/mapBuilder.js';
@@ -14,6 +12,7 @@ import { AtcController } from '../atc/controller.js';
 import { AtcVoice } from '../atc/voice.js';
 import { FailureManager } from './failures.js';
 import { REALISM_ASSIST, getSystems } from './modes.js';
+import { fleetReady } from '../traffic/fleet.js';
 import { startPoint } from './startPoints.js';
 
 // One flight: the flight model, the pilot controls, the visible aircraft and the cameras.
@@ -99,10 +98,13 @@ export class FlightSession {
     this.atc?.dispose();
     this.atc = new AtcController({ map, settings: this.settings, getFlightScene: () => this.flightScene, getSky: () => this.options?.sky });
     this.atc.on('message', (msg) => { if (msg.who === 'ATC') this.voice.speak(msg.spoken); });
-    this.view = new AircraftView(spec, createCockpit);
+    this.view = new AircraftView(spec);
+    await this.view.ready;
+    onProgress(0.97, 'Parking the traffic');
+    await fleetReady(6000);
     this.flightScene.scene.add(this.view.root);
     this.crashFx?.dispose();
-    this.crashFx = new CrashFx(this.flightScene.scene, (x, z) => this.model.world.groundHeight(x, z));
+    this.crashFx = new CrashFx(this.flightScene.scene, { ground: (x, z) => this.model.world.groundHeight(x, z), water: (x, z) => !!this.model.world.isWater?.(x, z), quality: this.flightScene.gfx.density });
     this.fx?.dispose();
     this.fx = new AircraftFx(this.flightScene.scene, this.view, spec, {
       ground: (x, z) => this.model.world.groundHeight(x, z), water: (x, z) => !!this.model.world.isWater?.(x, z), quality: this.flightScene.gfx.density,
@@ -110,7 +112,6 @@ export class FlightSession {
     this.cameras.setAircraft(this.view);
     this.cameras.setMode('chase');
     this.cameras.applyLens();
-    this.view.setCockpitActive(false);
     this.cameras.towerPosition.set(airport.towerPos.x, airport.elevation + airport.towerPos.y, airport.towerPos.z);
     if (opts.hour != null) this.flightScene.env.setHour(opts.hour);
     this.flightScene.env.timeScale = Number(this.settings.get('timeScale'));
@@ -162,25 +163,25 @@ export class FlightSession {
   cycleCamera() {
     const mode = this.cameras.cycle();
     this.cameras.applyLens();
-    this.view.setCockpitActive(mode === 'cockpit');
     this.onToast?.(`Camera: ${mode}`);
     return mode;
   }
 
-  /** The aircraft has crashed: break it up, light the fire and swing the camera round the wreck. */
+  /** The flight is over. Survivors keep their (bent) aircraft; otherwise it breaks up, and the camera watches the wreck. */
   beginCrash() {
-    if (!this.model || !this.view || this.crashFx.active) return;
+    if (!this.model || !this.view || this.crashFx.active || this.model.crashed?.survived) return;
     this.view.root.updateMatrixWorld(true);
     const centre = this.crashFx.start(this.view, this.model);
     this.cameras.startCrash(centre, this.view.chaseDistance / 2, (x, z) => this.model.world.groundHeight(x, z));
   }
 
   endCrash() {
-    if (!this.crashFx?.active) return;
-    this.crashFx.clear();
-    if (this.view) this.view.root.visible = true;
+    this.crashFx?.clear(); // also puts broken-off parts back on
     this.cameras.endCrash();
   }
+
+  /** Something broke: let the part fly off. */
+  onDamage(e) { if (this.view && this.model) this.crashFx?.damage(e, this.view, this.model); }
 
   #pushTrail() {
     const trail = (this.model.nav.trail ??= []);
@@ -206,16 +207,17 @@ export class FlightSession {
     this.clock += frameDt;
     const dt = this.paused ? 0 : frameDt;
     this.view.update(this.model, alpha, frameDt, this.clock);
-    if (this.crashFx?.active && !this.paused) this.crashFx.update(frameDt);
     this.view.setNight(this.flightScene.env.night);
     // Special-system events go to the effects and to whoever listens (the sounds).
     this.fxEvents = this.controls.fxQueue.splice(0);
     for (const e of this.fxEvents) this.onSpecial?.(e);
+    if (this.crashFx?.active) this.cameras.crashTarget.copy(this.crashFx.focus);
     this.cameras.update(frameDt, this.view.root.position, this.view.root.quaternion, this.controls.look);
     this.model.world.wind(this.view.root.position, this.model.time, this.windAtCamera);
     const ts = this.paused ? 1 : this.controls.time.scale;
     if (!this.paused) for (let i = 0; i < ts; i++) this.atc?.update(Math.min(frameDt, 0.25));
     this.flightScene.setNightVision(!!this.model.special.on.nvg && !this.model.crashed);
+    if (this.crashFx && !this.paused) { this.crashFx.update(frameDt, this.flightScene.env, this.windAtCamera); if (!this.crashFx.active) this.crashFx.live(Math.min(dt, 0.1), this.view, this.model); }
     this.fx?.update(Math.min(dt, 0.1) * ts, this.model, this.flightScene.env, this.windAtCamera, this.fxEvents);
     this.flightScene.update(dt * ts, this.flightScene.camera.position, this.windAtCamera, this.model.vel);
     this.#lens();
@@ -257,8 +259,7 @@ export class FlightSession {
     this.fx = null;
     this.flightScene.setNightVision(false);
     if (!this.view) return;
-    this.flightScene.scene.remove(this.view.root);
-    disposeObject(this.view.root);
+    this.view.dispose();
     this.view = null;
     this.model = null;
   }

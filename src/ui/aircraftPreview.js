@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { AircraftView } from '../aircraft/aircraftView.js';
-import { createCockpit } from '../aircraft/cockpit/index.js';
-import { disposeObject } from '../aircraft/dispose.js';
+import { AircraftView, HIGH } from '../aircraft/aircraftView.js';
+import { getEnvMap } from '../scene/envMap.js';
 import { h } from './dom.js';
 
 // A small turntable of the selected aircraft for the hangar screen. It has its own WebGL context
@@ -16,6 +15,7 @@ export function createAircraftPreview() {
   const sun = new THREE.DirectionalLight(0xfff1d8, 2.6);
   sun.position.set(-30, 50, 40);
   scene.add(sun, new THREE.HemisphereLight(0xcfe3ff, 0x39404a, 1.2));
+  scene.environment = getEnvMap();
   const pad = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x0c121a, transparent: true, opacity: 0.55 }));
   pad.rotation.x = -Math.PI / 2;
   scene.add(pad);
@@ -29,8 +29,7 @@ export function createAircraftPreview() {
 
   function dispose() {
     if (!view) return;
-    scene.remove(view.root);
-    disposeObject(view.root);
+    view.dispose();
     view = null;
   }
 
@@ -38,7 +37,7 @@ export function createAircraftPreview() {
     if (spec === next) return;
     spec = next;
     dispose();
-    view = new AircraftView(spec, createCockpit);
+    view = new AircraftView(spec, { detail: HIGH, sheet: 2048 });
     // Park it: gear down at the contact height, flat.
     view.root.position.set(0, -spec.gear.mainLeft.y, 0);
     scene.add(view.root);

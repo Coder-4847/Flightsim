@@ -195,7 +195,7 @@ export class EmergencyMode {
 
   onTracker(type, p) {
     if (type === 'landed') this.#landed(p);
-    else if (type === 'crash') this.#lost(p.reason);
+    else if (type === 'crash') { if (p.survived) this.#landed(p); else this.#lost(p.reason); }
   }
 
   #landed(p) {
@@ -203,7 +203,7 @@ export class EmergencyMode {
     const m = r.session.model;
     const airport = p.stopAirport;
     const suitable = !!airport && Math.max(...airport.runways.map((x) => x.length)) >= this.spec.minRunway * 1.05;
-    const intact = m.damage.landing < 0.5 && (m.damage.scrape ?? 0) < 0.3;
+    const intact = !p.survived && m.damage.landing < 0.5 && (m.damage.scrape ?? 0) < 0.3;
     const sc = this.sc;
     const { score, parts } = scoreEmergency({
       landed: true, crashed: false, airport, suitable, onRunway: !!p.stopRunway, grade: p.grade, intact, seconds: this.elapsed, par: sc.parSeconds,
@@ -213,7 +213,7 @@ export class EmergencyMode {
     const grade = emergencyGrade(score);
     this.#record(score, grade);
     r.finish({
-      mode: 'emergency', title: 'Emergency resolved', subtitle: `${this.spec.name} · seed ${sc.seed}`, success: true, score, scoreGrade: grade,
+      mode: 'emergency', title: p.survived ? (p.hurt ? 'Everyone got out, with injuries' : 'Everyone walked away') : 'Emergency resolved', subtitle: `${this.spec.name} · seed ${sc.seed}${p.survived ? ` · ${p.reason}` : ''}`, success: true, score, scoreGrade: grade,
       lines: [...parts.map((x) => ({ ...x, kind: 'score' })), ...pay.lines], total: paid,
       notes: [`${this.fired.join(' + ') || 'No failure triggered'} · ${Math.round(this.elapsed / 60 * 10) / 10} min`, `Touchdown: ${p.grade} (${Math.round(p.fpm)} ft/min)`],
       seed: sc.seed, grade: p.grade,

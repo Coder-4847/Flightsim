@@ -1,5 +1,4 @@
 import { AIRCRAFT } from '../aircraft/index.js';
-import { hasModel } from '../aircraft/aircraftView.js';
 import { ECONOMY, UPGRADES, liveriesFor, specWithLivery } from '../progress/catalog.js';
 import { MAX_LEVEL, MAX_UPGRADES, TRACKS, levelOf, remainingCost, tunedSpec } from '../progress/tuning.js';
 import { createAircraftPreview } from './aircraftPreview.js';
@@ -24,7 +23,7 @@ export function createShopScreen({ saves, onBack, onPilots }) {
 
   function previewBlock(spec) {
     if (!preview) preview = createAircraftPreview();
-    if (hasModel(spec.id)) preview.set(spec);
+    preview.set(spec);
     preview.start();
     return preview.canvas;
   }

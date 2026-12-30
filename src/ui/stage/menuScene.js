@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { AircraftView, HIGH } from '../../aircraft/aircraftView.js';
-import { disposeObject } from '../../aircraft/dispose.js';
 import { AIRCRAFT } from '../../aircraft/index.js';
 import { FlightModel } from '../../flight/flightModel.js';
 import { SimWorld } from '../../flight/world.js';
 import { specWithLivery } from '../../progress/catalog.js';
 import { mulberry32 } from '../../util/random.js';
+import { getEnvMap } from '../../scene/envMap.js';
 import { cloudTextures, glowTexture } from './textures.js';
 
 // The main-menu backdrop: an aircraft in golden-hour light above a sea of clouds. A hero aircraft
@@ -141,6 +141,9 @@ export function createMenuScene({ renderer, reduceMotion }) {
   ridge(-12500, 0x463f78, 1900, -330, 8, 1);
   ridge(-8800, 0x2c2a58, 1500, -420, 15, 1);
 
+  scene.environment = getEnvMap();
+  scene.environmentIntensity = 0.55;
+
   // ---- hero aircraft ----
   const world = new SimWorld();
   let hero = null; // { view, model, size, spec, t, phase }
@@ -152,7 +155,7 @@ export function createMenuScene({ renderer, reduceMotion }) {
 
   function build(id) {
     const spec = specWithLivery(id, 'factory');
-    const view = new AircraftView(spec, null, { detail: HIGH });
+    const view = new AircraftView(spec, { detail: HIGH });
     const model = new FlightModel(spec, world);
     model.reset({ mode: 'air', altitude: 3000, heading: 90, speed: spec.speeds.cruise * 0.514 });
     model.controls.gearDown = false;
@@ -161,7 +164,7 @@ export function createMenuScene({ renderer, reduceMotion }) {
   }
 
   function show(entry, fromRight = false) {
-    if (hero) { scene.remove(hero.view.root); disposeObject(hero.view.root); }
+    hero?.view.dispose();
     hero = { ...entry, t: reduceMotion() ? 3.6 : 0, fromRight };
     scene.add(hero.view.root);
     caption.name = entry.spec.name;
@@ -183,7 +186,7 @@ export function createMenuScene({ renderer, reduceMotion }) {
   }
 
     function place(dt) {
-    if (!hero) return;
+    if (!hero?.view.loaded) return; // still loading: the sky stays empty for a moment
     hero.t += dt;
     const { size } = hero;
     const k = size * 1.55; // how far the aircraft sits from the camera and how wide its path is
@@ -211,7 +214,7 @@ export function createMenuScene({ renderer, reduceMotion }) {
     // so a negative yaw swings the nose toward +z (the camera); Euler order YZX = yaw, then pitch, then roll about the body axes.
     v.root.position.set(px, py, pz);
     v.root.rotation.set(bank, -0.92, pitch + 0.05, 'YZX');
-    if (hero.t > total) { if (next) { show(next); next = null; } else cycle(1); }
+    if (hero.t > total) { if (next?.view.loaded) { show(next); next = null; } else if (next) hero.t = total; else cycle(1); }
     else if (hero.t > TIMES.arrive + TIMES.hold * 0.45 && !next) prefetch();
   }
 
@@ -251,8 +254,8 @@ export function createMenuScene({ renderer, reduceMotion }) {
     seek(id, t = 5) { const i = order.indexOf(id); if (i >= 0) heroIndex = i; show(build(order[heroIndex])); hero.t = t; },
     onCaption(fn) { onCaption = fn; if (hero) fn(caption); },
     dispose() {
-      if (hero) disposeObject(hero.view.root);
-      if (next) disposeObject(next.view.root);
+      hero?.view.dispose();
+      next?.view.dispose();
       scene.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     },
   };

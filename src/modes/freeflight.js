@@ -88,12 +88,12 @@ export class FreeFlightMode {
   #crashed(p) {
     const r = this.runner;
     const insured = r.upgrades.includes('insurance');
-    const bill = crashPenalty(this.plan.aircraftId, insured);
+    const bill = Math.round((crashPenalty(this.plan.aircraftId, insured) * (p.survived ? p.repair : 1)) / 10) * 10;
     const { charged } = r.bank({ penalty: bill, crashed: true, trackKm: r.tracker.trackKm, airborneSec: r.tracker.airborneSec, reason: 'crash' });
     r.finish({
-      mode: 'free', crash: true, success: false, title: 'Crashed', subtitle: p.reason,
+      mode: 'free', crash: true, success: false, survived: p.survived, title: p.survived ? 'Crash landing' : 'Crashed', subtitle: p.reason,
       lines: [{ label: `Repair bill${insured ? ' (insured)' : ''}`, amount: -charged }], total: -charged,
-      notes: [`${r.tracker.trackKm.toFixed(1)} km flown on this leg is lost.`],
+      notes: [...(p.survived ? [p.hurt ? 'Everyone got out, with injuries.' : 'Everyone walked away.'] : []), `${r.tracker.trackKm.toFixed(1)} km flown on this leg is lost.`],
     });
   }
 

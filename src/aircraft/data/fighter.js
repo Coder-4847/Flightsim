@@ -33,14 +33,14 @@ export default {
 
   gear: {
     retractable: true, transitTime: 6, travel: 0.3, wheelRadius: 0.31, brakeMu: 0.65, steerMax: 32,
-    nose: { x: 3.4, y: -1.5, z: 0 },
-    mainLeft: { x: -0.55, y: -1.5, z: -1.2 },
-    mainRight: { x: -0.55, y: -1.5, z: 1.2 },
+    nose: { x: 3.4, y: -1.7, z: 0 },
+    mainLeft: { x: -0.55, y: -1.7, z: -1.2 },
+    mainRight: { x: -0.55, y: -1.7, z: 1.2 },
   },
   strike: [
     { x: -5.3, y: -0.25, z: 0 }, // exhaust nozzle
     { x: -0.5, y: -0.3, z: -4.7 }, { x: -0.5, y: -0.3, z: 4.7 }, // wing tip rails
-    { x: 0.5, y: -0.9, z: 0 }, { x: 1.5, y: -1.0, z: 0 }, // belly and intake
+    { x: 0.5, y: -0.88, z: 0 }, { x: 1.5, y: -1.0, z: 0 }, // belly and intake
   ],
 
   engines: {

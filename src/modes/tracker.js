@@ -121,7 +121,11 @@ export class FlightTracker extends Emitter {
       this.stoppedFor = 0;
       this.emit('touchdown', this.landing);
     } else if (e.type === 'crash') {
-      this.emit('crash', { reason: e.reason, airport: airportAt(this.map, m.pos.x, m.pos.z, 1) });
+      const airport = airportAt(this.map, m.pos.x, m.pos.z, 1);
+      this.emit('crash', {
+        ...(this.landing ?? { grade: 'Very hard', fpm: 0, bounces: 0 }), reason: e.reason, airport, survived: !!e.survived, hurt: !!e.hurt, repair: e.repair ?? 1, stopAirport: airport, stopRunway: airport ? runwayAt(airport, m.pos.x, m.pos.z, 40) : null,
+        trackKm: this.trackKm, airborneSec: this.airborneSec,
+      });
     }
   }
 
@@ -176,7 +180,7 @@ export class FlightTracker extends Emitter {
     this.last.z = m.pos.z;
 
     // Landing complete: touched down, then slow and still on the ground for a couple of seconds.
-    if (this.landing && !this.landed && (onGround || this.belly)) {
+    if (this.landing && !this.landed && !m.airframe?.wrecked && (onGround || this.belly)) {
       this.stoppedFor = gs < STOP_SPEED ? this.stoppedFor + step : 0;
       if (this.stoppedFor >= STOP_TIME) {
         this.landed = true;

@@ -24,7 +24,7 @@ function flexMaterial(mat, uniforms) {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uBodyInv; uniform vec3 uBodyUp; uniform vec3 uFlex;')
       .replace('#include <project_vertex>', `if (uFlex.x > 0.0) {
     float fz = (uBodyInv * (modelMatrix * vec4(transformed, 1.0))).z;
-    float fk = max(0.0, abs(fz) - uFlex.y) * uFlex.z;
+    float fk = max(0.0, abs(fz) - uFlex.y) * uFlex.z; fk *= step(fk, 1.2); // pieces that broke off do not bend
     transformed += (uBodyUp * mat3(modelMatrix)) * (uFlex.x * fk * fk);
   }
 #include <project_vertex>`);
@@ -105,7 +105,7 @@ export class AircraftView {
           case 'rudder': a = -rud * (data.k ?? 1) * side + (data.brake ? c.sb * data.brake * DEG * side : 0); break;
           case 'slat': case 'lef': { const v = m.kind === 'slat' ? c.slat : c.lef; a = -(data.deg ?? 22) * DEG * v; if (data.travel) o.position.set(m.rest.x + data.travel[0] * v, m.rest.y + data.travel[1] * v, m.rest.z); break; }
           case 'spoiler': a = -(data.deg ?? 50) * DEG * Math.max(data.brake === 0 ? 0 : c.sb, data.roll ? clamp(ail * side * 3 * data.roll, 0, 0.5) : 0, data.yaw ? clamp(rud * side * data.yaw, 0, 1) : 0); break;
-          case 'gear': a = (1 - ext) * data.deg * DEG; o.visible = !this.gone.has(o.name) && (ext > 0.01 || spec.gear.fixed || data.always); break;
+          case 'gear': a = (1 - ext) * data.deg * DEG; o.visible = !this.gone.has(o.name) && (ext > 0.01 || !spec.gear.retractable || data.always); break;
           case 'strut': { const w = wheels[side < 0 ? 1 : data.wheel === 0 ? 0 : 2]; o.position.y = m.rest.y + clamp(w.compression, 0, 0.6) * (data.k ?? 1); if (data.steer) o.rotation.y = -model.gear.steerAngle; continue; }
           case 'wheel': o.rotation.z = -wheels[side < 0 ? 1 : data.wheel === 0 ? 0 : 2].spin; continue;
           case 'gearDoor': a = data.open * DEG * (data.stay ? c.gearOpen : c.transit); break;

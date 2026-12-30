@@ -108,7 +108,7 @@ export const x15 = craft({
   wing: { area: 18.6, span: 6.8, chord: 3.1, sweep: 25 }, stall: 158, rollInertia: 2,
   aero: { cl0: 0.02, vortex: 0.6, cd0: 0.045, oswald: 0.75, waveDrag: 0.05, hyper: 0.35, gearCd: 0.03, speedbrakeCd: 0.09, clDa: 0.2 },
   fcs: { nzMax: 6, nzMin: -2, alphaLimit: 20, rollRate: 120 },
-  gear: gear(5.2, -2.6, -1.75, 1.35, { travel: 0.3, transitTime: 2, wheelRadius: 0.2, brakeMu: 0.32, skids: true }),
+  gear: gear(5.2, -4.9, -1.75, 1.35, { travel: 0.3, transitTime: 2, wheelRadius: 0.2, brakeMu: 0.32, skids: true }),
   strike: [{ x: -7, y: -0.9, z: 0 }, { x: -1.5, y: 0, z: -3.3 }, { x: -1.5, y: 0, z: 3.3 }, { x: 2, y: -0.75, z: 0 }],
   engines: {
     spec: { type: 'rocket', thrust: 300000, idle: 0.02, spoolUp: 0.9, spoolDown: 0.4, isp: 279, fuelFlowIdle: 0, fuelFlowMax: 105, rpmMax: 100 },
@@ -160,7 +160,7 @@ export const nightfall = craft({
     spec: { type: 'combined', afterburner: true, thrust: 170000, thrustDry: 112000, abThreshold: 0.85, capture: 2.6, idle: 0.12, spoolUp: 3, spoolDown: 2, isp: 3000, fuelFlowIdle: 0.12, fuelFlowMax: 3, fuelFlowAb: 5, rpmMax: 100 },
     positions: [{ x: -11, y: -0.6, z: -1.5 }, { x: -11, y: -0.6, z: 1.5 }],
   },
-  limits: { vne: 650, mmo: 10.6, nzPos: 6, nzNeg: -2, hardLanding: 3, crashLanding: 5, tmax: 1150 },
+  limits: { vne: 650, mmo: 10.6, nzPos: 6, nzNeg: -2, hardLanding: 3, crashLanding: 5, tmax: 850 },
   speeds: { cruise: 380, climb: 500, climbMach: 10, vr: 165, vx: 260, vy: 420, vapp: 158, vfe: 280, vno: 600 },
   features: ['cycle', 'cooling', 'shield', 'rcs', 'stealth', 'chute', 'reheat'],
   chuteArea: 15, entryAlpha: 7,

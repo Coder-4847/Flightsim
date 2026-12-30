@@ -32,7 +32,7 @@ export class FlightControls {
     this.waypoints = new Waypoints();
     this.waypoints.onReach = (w) => this.#toast(`${w.name} reached${this.waypoints.active ? `, next ${this.waypoints.active.name}` : ''}`);
     this.watchTimer = 0;
-    this.look = { x: 0, y: 0 }; // analog look (right stick in cockpit view)
+    this.look = { x: 0, y: 0 }; // analog look (right stick orbits the chase camera)
     this.onToast = null; // (text) => void
     this.fxQueue = []; // special-system events ('flares', 'chute', 'separate', ...) for the effects and sounds
     input.on('press', (action) => this.#onPress(action));
@@ -456,7 +456,7 @@ export class FlightControls {
     c.brakeLeft = Math.max(left, apBrake);
     c.brakeRight = Math.max(right, apBrake);
 
-    // Analog look for the cockpit camera.
+    // Analog look for the chase camera.
     const lookInvert = this.settings.get('padInvertLook') ? -1 : 1;
     // Right stick X is the rudder, so the stick only looks up/down. Mouse drag handles looking around.
     this.look.x = 0;

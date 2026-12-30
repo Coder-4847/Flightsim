@@ -233,6 +233,7 @@ h1, h2, h3, h4, p { margin: 0; }
   transform: translateX(-50%) scale(var(--hud-scale)); transform-origin: bottom center;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); letter-spacing: 0.04em;
 }
+.flight-hud .warn { white-space: nowrap; }
 .flight-hud .warnings { position: absolute; top: 64px; left: 50%; transform: translateX(-50%) scale(var(--hud-scale)); display: flex; gap: 8px; transform-origin: top center; }
 .flight-hud .warn {
   padding: 6px 14px; border-radius: 6px; font-weight: 700; letter-spacing: 0.12em; font-size: 14px;
@@ -348,6 +349,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ---- HUD panels (Phase 4) ------------------------------------------------------- */
 .flight-hud .hud-panels { position: absolute; inset: 0; pointer-events: none; }
+.flight-hud.wreck :is(.dash, .strip, .status, .warnings, .hud-toolbar, .hud-panels, .touchdown, .flight-hint) { display: none; } /* watch the wreck, not the instruments */
 .flight-hud.hud-off .strip, .flight-hud.hud-off .status, .flight-hud.hud-off .warnings, .flight-hud.hud-off .cam-info, .flight-hud.hud-off .hud-toolbar { display: none; }
 .hud-panels.hud-hidden .hpanel { display: none; }
 .hpanel {

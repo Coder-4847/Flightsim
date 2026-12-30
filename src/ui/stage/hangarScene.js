@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { AircraftView, HIGH, MEDIUM } from '../../aircraft/aircraftView.js';
-import { getEnvMap } from '../../aircraft/models/skins.js';
-import { disposeObject } from '../../aircraft/dispose.js';
+import { getEnvMap } from '../../scene/envMap.js';
 import { AIRCRAFT } from '../../aircraft/index.js';
 import { FlightModel } from '../../flight/flightModel.js';
 import { SimWorld } from '../../flight/world.js';
@@ -25,6 +24,8 @@ export function createHangarScene({ renderer, reduceMotion, liveryFor, quality =
   scene.fog = new THREE.FogExp2(0x070d1a, 0.0016);
   const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.5, 2500);
   const env = getEnvMap();
+  scene.environment = env;
+  scene.environmentIntensity = 0.42;
 
   // ---- layout ----
   const items = AIRCRAFT.map((spec) => ({ spec, size: Math.max(spec.wing.span, spec.geometry.length), x: 0, view: null, model: null, loading: false, livery: null }));
@@ -149,8 +150,7 @@ export function createHangarScene({ renderer, reduceMotion, liveryFor, quality =
 
   function removeView(it) {
     if (!it.view) return;
-    scene.remove(it.view.root);
-    disposeObject(it.view.root);
+    it.view.dispose();
     it.view = null; it.model = null;
   }
 
@@ -158,13 +158,14 @@ export function createHangarScene({ renderer, reduceMotion, liveryFor, quality =
     const livery = liveryFor?.(it.spec.id) ?? 'factory';
     const spec = specWithLivery(it.spec.id, livery);
     const near = Math.abs(items.indexOf(it) - state.index) <= 1;
-    const view = new AircraftView(spec, null, { detail: near ? HIGH : MEDIUM });
+    const view = new AircraftView(spec, { detail: near ? HIGH : MEDIUM });
     view.root.position.set(it.x, -spec.gear.mainLeft.y + 0.02, 0);
     view.root.rotation.y = yawFor();
     scene.add(view.root);
     it.view = view; it.livery = livery; it.detail = near ? HIGH : MEDIUM;
     it.model = null;
     if (it === items[state.index]) activate(it);
+    view.ready.then(() => { if (it.view === view && it === items[state.index]) activate(it); }, () => {});
   }
 
   /** The selected aircraft gets a parked flight model (lights, gear compression, control surfaces) and casts the spotlight shadow. */
@@ -216,7 +217,7 @@ export function createHangarScene({ renderer, reduceMotion, liveryFor, quality =
     scene, camera, kind: 'hangar', items,
     get index() { return state.index; },
     get framing() { return state.framing; },
-    get ready() { return !!items[state.index].view; },
+    get ready() { return !!items[state.index].view?.loaded; },
     onLoad(fn) { onLoad = fn; },
     select(i, { instant = false } = {}) {
       const next = Math.max(0, Math.min(items.length - 1, i));

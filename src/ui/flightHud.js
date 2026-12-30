@@ -164,8 +164,11 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
     hintTimer = setTimeout(() => hint.classList.remove('show'), 14000);
   };
 
-  el.setCrash = (reason, note = '') => {
+  el.setCrash = (reason, note = '', c = {}) => {
     crash.hidden = !reason;
+    crashTitle.textContent = c.survived ? (c.hurt ? 'You survived, injured' : 'You walked away') : 'Crashed';
+    crash.classList.toggle('survived', !!c.survived);
+    if (reason && c.survived) note = `${[...new Set(hud.model?.airframe.list() ?? [])].slice(0, 6).join(' · ')}${note ? `. ${note}` : ''}`;
     crashNote.textContent = note;
     crashNote.hidden = !note;
     if (reason) { crashReason.textContent = reason; audio.stall(false); }
@@ -278,6 +281,7 @@ export function createFlightHud({ onRestart, onSelect, onMenu, settings, input }
   let navTick = 0;
   el.update = (t, extra) => {
     const model = hud.model;
+    el.classList.toggle('wreck', !!model.crashed && !model.crashed.survived);
     const now = performance.now() / 1000;
     cells.ias.value.textContent = fmt(t.ias);
     cells.alt.value.textContent = fmt(t.altitudeFt);

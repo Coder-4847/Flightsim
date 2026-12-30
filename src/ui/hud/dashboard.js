@@ -1,12 +1,11 @@
-import { COLORS } from '../../aircraft/cockpit/instruments.js';
-import { deckOf, paintDisplay } from '../../aircraft/cockpit/decks.js';
+import { COLORS } from '../../aircraft/panels/instruments.js';
+import { deckOf, paintDisplay } from '../../aircraft/panels/decks.js';
 import { FEATURES } from '../../flight/special.js';
 import { h } from '../dom.js';
 import { tip } from './panels.js';
 
-// The dashboard: a realistic instrument panel along the bottom of the screen in the outside
-// camera views (it gives way to the real cockpit when the cockpit camera is selected). Every aircraft
-// has its own deck of instruments and colours (aircraft/cockpit/decks.js). The strip above it holds the
+// The dashboard: a realistic instrument panel along the bottom of the screen in every camera view. Every aircraft
+// has its own deck of instruments and colours (aircraft/panels/decks.js). The strip above it holds the
 // autopilot and the aircraft's own systems (flight/special.js). On the right is the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
 // propeller, flap lever, gear lever and trim wheel; on the left the switches. Everything is
 // operable with the mouse and mirrors the real controls, so keys, controller and mouse all
@@ -121,10 +120,11 @@ export function createDashboard(hud) {
     ['MASTER', 'red', (t) => t.failures.some((f) => f.level === 'red') || t.stallWarning || t.overspeed],
     ['STALL', 'red', (t) => t.stallWarning || t.stalled],
     ['OVERSPD', 'red', (t) => t.overspeed],
-    ['FIRE', 'red', (t) => t.failures.some((f) => f.id.startsWith('fire'))],
+    ['FIRE', 'red', (t, m) => m.airframe.burning || t.failures.some((f) => f.id.startsWith('fire'))],
     ['ENG FAIL', 'amber', (t) => t.failures.some((f) => f.id.startsWith('eng'))],
     ['GEAR', 'amber', (t, m) => m.spec.gear.retractable && t.gear > 0.02 && t.gear < 0.98],
     ['LOW FUEL', 'amber', (t) => t.fuel < t.fuelCapacity * 0.1],
+    ['DAMAGE', 'amber', (t, m) => m.airframe.wrecked || m.airframe.list().length > 0],
     ['HYD', 'amber', (t) => t.failures.some((f) => f.id === 'hyd')],
     ['ELEC', 'amber', (t) => !t.powered || t.failures.some((f) => f.id === 'elec')],
     ['PITOT', 'amber', (t) => t.failures.some((f) => f.id === 'pitot')],
@@ -247,7 +247,7 @@ export function createDashboard(hud) {
       return lamp;
     }));
 
-    // ---- instruments: the deck of this aircraft (aircraft/cockpit/decks.js) ----
+    // ---- instruments: the deck of this aircraft (aircraft/panels/decks.js) ----
     const deck = ui.deck = deckOf(spec);
     el.dataset.deck = spec.id;
     for (const [k, v] of Object.entries({ '--dk-paint': deck.theme.paint, '--dk-dark': deck.theme.dark, '--dk-trim': deck.theme.trim })) el.style.setProperty(k, v);

@@ -1,4 +1,4 @@
-import { COLORS, mfdMap, pfd } from '../../aircraft/cockpit/instruments.js';
+import { COLORS, mfdMap, pfd } from '../../aircraft/panels/instruments.js';
 import { h } from '../dom.js';
 import { button } from './panels.js';
 

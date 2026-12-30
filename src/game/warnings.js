@@ -35,6 +35,11 @@ export function evaluate(t, model, extra = {}) {
   if (t.fuel <= 0) add('nofuel', 'red', 'FUEL EXHAUSTED', 'master');
   else if (t.fuel < t.fuelCapacity * 0.08) add('lowfuel', 'amber', 'LOW FUEL', 'caution');
   for (const f of t.failures) add(f.id, f.level === 'info' ? 'info' : f.level, f.text, f.level === 'red' ? 'master' : f.level === 'amber' ? 'caution' : null);
+  const a = model.airframe; const sp = model.special;
+  if (a?.burning) add('fire_air', 'red', 'FIRE', 'master');
+  for (const d of (a?.list() ?? []).filter((x) => x !== 'On fire').slice(0, 3)) add(`dmg_${d}`, 'amber', d.toUpperCase(), 'caution');
+  if (sp?.heat > 1.02) add('heat', 'red', `SKIN ${Math.round(sp.skinT - 273)}°C: SLOW DOWN`, 'master');
+  else if (sp?.heat > 0.88) add('heat', 'amber', 'SKIN TEMPERATURE HIGH', 'caution');
   if (t.speedbrake > 0.5) add('speedbrake', 'info', 'SPEEDBRAKE');
   if (t.afterburner > 0.5) add('afterburner', 'info', 'AFTERBURNER');
   if (t.parkingBrake && t.groundSpeed > 8) add('park', 'amber', 'PARKING BRAKE', 'caution');

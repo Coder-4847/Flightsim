@@ -45,7 +45,7 @@ export default {
 
   engines: {
     spec: {
-      type: 'turboprop', power: 1530 * 1000, propEfficiency: 0.83, staticThrust: 25000, propArea: 12.1,
+      type: 'turboprop', power: 1800 * 1000, propEfficiency: 0.83, staticThrust: 29000, propArea: 12.1,
       propTorque: 3500, propYaw: 1600, idle: 0.16, spoolUp: 4, spoolDown: 3,
       fuelFlowIdle: 0.05, fuelFlowMax: 0.2, rpmMax: 100,
     },

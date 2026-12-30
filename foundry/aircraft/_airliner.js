@@ -22,7 +22,7 @@ export function pylonBody(A, name, { z, sec, blend = {}, chart = 'pyl', node = '
 /** Canoe fairings of the flap tracks: the rear half swings with the flap. */
 export function tracks(A, W, list, { r = 0.17, l = 2.6, xf = 0.8, deg = 18, up = 0 } = {}) { list.forEach((s, k) => { const p = W.pos(s, xf, W.height(s, xf, -1)); const n = `track${k}`; const y = p.y - r * 0.45 + up; A.put('core', 'paint', pod(p.x + l * 0.52, p.x - l * 0.06, r, { y, z: p.z, nose: 0.7, tail: 0.01, end: r * 0.94, sq: 1.25 }), { pair: true, lod: 2 }); A.node(n, { pivot: [p.x - l * 0.02, y + r * 0.6, p.z], axis: [0, 0, 1], kind: 'flap', pair: true, data: { k: deg / 40 } }); A.put(n, 'paint', pod(p.x - l * 0.05, p.x - l * 0.55, r * 0.97, { y, z: p.z, nose: 0.01, tail: 0.85, end: r * 0.04, sq: 1.25, tip: r * 0.9 }), { lod: 2 }); }); }
 /** Flight-deck windows: two windscreens and two side panes per side. y = [sill, roof] style corner lists in x, y. */
-export function flightDeck(A, L, { sill, top, y, panes = [], post = 0.03, frame = true }) { screen(A, L, { sill, top, y, post, lift: 0.012 }); for (const p of panes) pane(A, L, p, { round: 0.2, lift: 0.012 }); void frame; }
+export function flightDeck(A, L, { sill, top, y, panes = [], post = 0.03, frame = true }) { screen(A, L, { sill, top, y, post, lift: 0.02 }); for (const p of panes) pane(A, L, p, { round: 0.2, lift: 0.02 }); void frame; }
 /** Wing-body probes, drain masts and blade antennas common to jets. */
 export function bits(A, { nose, y, hw, k = 1 }) { A.put('core', 'steel', [vane(nose - 2.1 * k, y - 0.5 * k, hw(nose - 2.1 * k), 1.2), vane(nose - 2.4 * k, y - 0.15 * k, hw(nose - 2.4 * k), 1.2)], { pair: true, lod: 0 }); }
 export { DEG, V, ball, block, grid, merge, ring, rod, slabs };

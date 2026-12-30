@@ -185,6 +185,12 @@ class AudioBus {
     else if (e === 'burnout') thump(300, 0.8, 0.5, 'white');
   }
 
+  /** Something on the aircraft broke (a 'damage' event). */
+  damage(e) {
+    const p = e.part ?? ''; const hit = (freq, duration, gain, kind = 'brown') => this.#burst({ bus: 'fx', freq, q: 0.7, type: 'lowpass', duration, gain, kind, attack: 0.003 });
+    if (p.startsWith('tyre')) { hit(1700, 0.16, 0.9, 'white'); hit(200, 0.3, 0.8); } else if (/^(gear|wing|tail|nose|eng)/.test(p)) { hit(2600, 0.3, 0.8, 'white'); hit(130, 0.9, 1); setTimeout(() => hit(900, 0.6, 0.6, 'white'), 140); } else if (p === 'fire') hit(420, 1.4, 0.8, 'white'); else hit(700, 0.35, 0.5, 'white');
+  }
+
   crash() {
     this.#burst({ bus: 'fx', freq: 1400, q: 0.5, type: 'lowpass', duration: 1.6, gain: 1, kind: 'white', attack: 0.01 });
     this.#burst({ bus: 'fx', freq: 90, q: 0.7, type: 'lowpass', duration: 2.2, gain: 1, kind: 'brown', attack: 0.01 });

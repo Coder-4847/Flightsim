@@ -39,7 +39,7 @@ export const SETTINGS_SCHEMA = {
   sys_checklists: { section: 'Game systems', label: 'Checklists', type: 'bool', default: false },
   sys_failures: { section: 'Game systems', label: 'Random failures', type: 'bool', default: false, hint: 'Engine, hydraulic, electrical, flap, gear, pitot, control and fuel failures during flight.' },
   sys_fullWeather: { section: 'Game systems', label: 'Full weather effects', type: 'bool', default: false, hint: 'Off: turbulence, wind shear and wet runways are strongly reduced.' },
-  sys_damage: { section: 'Game systems', label: 'Damage', type: 'bool', default: true, hint: 'Off: overspeed, over-g and hard landings no longer destroy the aircraft (terrain still does).' },
+  sys_damage: { section: 'Game systems', label: 'Damage', type: 'bool', default: true, hint: 'Tyres burst, legs shear, wings and engines break off, and you may or may not walk away. Off: only flying into the ground ends the flight.' },
   quality: {
     section: 'Graphics', label: 'Graphics preset', type: 'options',
     options: [['auto', 'Auto'], ['potato', 'Potato'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra'], ['custom', 'Custom']],
@@ -85,8 +85,8 @@ gfx_density: { section: 'World detail', label: 'Tree density', type: 'options', 
   gfx_brightness: { section: 'Picture', label: 'Brightness', type: 'range', min: 0.6, max: 1.6, step: 0.05, default: 1, format: (v) => `${Math.round(v * 100)}%` },
   gfx_sharpen: { section: 'Picture', label: 'Sharpening', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35, format: (v) => `${Math.round(v * 100)}%`, post: true },
   dashboard: {
-    section: 'Display', label: 'Dashboard in outside views', type: 'bool', default: true,
-    hint: 'A realistic instrument panel along the bottom of the screen with a throttle quadrant, flap and gear levers and switches. It gives way to the cockpit when you use the cockpit camera (F10 collapses it).',
+    section: 'Display', label: 'Dashboard', type: 'bool', default: true,
+    hint: 'A realistic instrument panel along the bottom of the screen with a throttle quadrant, flap and gear levers and switches. F10 collapses it.',
   },
   hudScale: {
     section: 'Display', label: 'HUD scale', type: 'range',

@@ -1,6 +1,6 @@
 // Synthesized flight sounds driven by the flight model: a voice per engine (piston, turboprop,
 // turbofan, afterburner), airflow that grows with speed, tyre rumble, flap/gear motors and stall
-// buffet. Inside the cockpit everything is muffled; outside, wind and engines are brighter.
+// buffet.
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
@@ -175,7 +175,6 @@ export class EngineSound {
     this.voices = [];
     this.built = false;
     this.model = null;
-    this.cabin = false;
   }
 
   #build(model) {
@@ -258,8 +257,8 @@ export class EngineSound {
     this.pendingModel = null;
   }
 
-  /** Per-frame update. `cockpit` true when the camera is inside the aircraft. */
-  update(dt, tel, cockpit) {
+  /** Per-frame update. */
+  update(dt, tel) {
     const audio = this.audio;
     if (!audio.ready || !this.model) return;
     if (!this.built) {
@@ -282,21 +281,17 @@ export class EngineSound {
     const sp = model.special;
     this.ram?.update(model.crashed ? 0 : sp.boost?.burning ? 1 : model.spec.engines.spec.turbine !== false && sp.mode !== 'TURB' ? Math.max(...model.engines.map((e) => (e.thrust > 50 ? e.spool : 0))) : 0);
     // Passing the speed of sound.
-    const sonic = tel.mach > 1; if (this.sonic === false && sonic && !cockpit) audio.special('boom'); this.sonic = sonic;
-    // Cabin muffling.
-    if (cockpit !== this.cabin) {
-      this.cabin = cockpit;
-      this.cabinFilter.frequency.setTargetAtTime(cockpit ? 1300 : 12000, t, 0.12);
-    }
+    const sonic = tel.mach > 1; if (this.sonic === false && sonic) audio.special('boom'); this.sonic = sonic;
     // Airflow: grows with the square of airspeed, brighter with speed, noisier with flaps and gear out.
     const s = clamp01(tel.iasTrue / (model.spec.limits.vne * 0.85));
     const drag = 1 + 0.5 * clamp01(tel.flaps / 30) + (model.spec.gear.retractable ? 0.5 * tel.gear : 0.3);
     this.windBp.frequency.setTargetAtTime(350 + 2800 * s, t, 0.15);
-    this.windGain.gain.setTargetAtTime(model.crashed ? 0 : 0.7 * s ** 1.7 * drag * (cockpit ? 0.55 : 1), t, 0.12);
+    this.windGain.gain.setTargetAtTime(model.crashed ? 0 : 0.7 * s ** 1.7 * drag, t, 0.12);
     // Tyres.
     const gs = tel.groundSpeed * 0.514444;
-    this.rollLp.frequency.setTargetAtTime(Math.min(1400, 110 + gs * 9), t, 0.1);
-    this.rollGain.gain.setTargetAtTime(tel.onGround && !model.crashed ? clamp01(gs / 45) * 0.9 : 0, t, 0.08);
+    const scrape = model.crashed ? 0 : model.gear.strikes.reduce((a, s) => a + (s.load > 0 ? 1 : 0), 0) + model.gear.wheels.filter((w) => w.burst && w.onGround).length * 0.5;
+    this.rollLp.frequency.setTargetAtTime(Math.min(scrape ? 5200 : 1400, 110 + gs * (scrape ? 60 : 9)), t, 0.1); // metal on tarmac screams
+    this.rollGain.gain.setTargetAtTime(scrape && gs > 1 ? clamp01(0.35 + gs / 40) * 1.6 : tel.onGround && !model.crashed ? clamp01(gs / 45) * 0.9 : 0, t, 0.08);
     // Buffet and servos.
     this.buffetGain.gain.setTargetAtTime(tel.stalled && !tel.onGround ? 0.8 : tel.stallWarning ? 0.2 : 0, t, 0.1);
     const moving = Math.abs(tel.flaps - this.last.flaps) > 0.01 || Math.abs(tel.gear - this.last.gear) > 0.002;

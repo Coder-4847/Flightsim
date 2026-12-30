@@ -12,6 +12,7 @@ import { Environment } from './environment.js';
 import { AirTraffic } from '../traffic/airTraffic.js';
 import { Weather } from './weather.js';
 import { installAtmosphere } from './atmosphere.js';
+import { setAircraftQuality } from '../aircraft/aircraftView.js';
 import { ShadowRig, enableShadows } from './shadows.js';
 import { SkyEnvironment } from './skyEnv.js';
 import { SkyMap } from './skyMap.js';
@@ -172,6 +173,7 @@ export class FlightScene {
   setGraphics(g) {
     this.gfx = g;
     this.shadows.setQuality(g.shadows);
+    setAircraftQuality(g.density);
     this.skyMap.setPhoto(g.sky === 'photo');
     this.qualityScale = DENSITY[g.density] ?? 1;
     this.anisotropy = Number(g.filtering) || 1;

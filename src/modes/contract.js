@@ -78,7 +78,7 @@ export class ContractMode {
       this.lastGrade = p.grade;
       this.comfort?.touchdown(p.grade);
     } else if (type === 'landed') this.#landed(p);
-    else if (type === 'crash') this.#fail(p.reason, true);
+    else if (type === 'crash') this.#fail(p.survived ? `${p.reason}. Everyone ${p.hurt ? 'got out, with injuries' : 'walked away'}, but the job is lost` : p.reason, true, p.survived ? p.repair : 1);
   }
 
   #landed(p) {
@@ -150,12 +150,12 @@ export class ContractMode {
     });
   }
 
-  #fail(reason, crashed) {
+  #fail(reason, crashed, share = 1) {
     this.failed = reason;
     const r = this.runner;
     const d = this.def;
     const insured = r.upgrades.includes('insurance');
-    const bill = crashed ? Math.max(250, Math.round((crashPenalty(d.aircraft, false) * 0.6) / 10) * 10) : 0;
+    const bill = crashed ? Math.max(250, Math.round((crashPenalty(d.aircraft, false) * 0.6 * share) / 10) * 10) : 0;
     const penalty = Math.round(bill * (insured ? 0.25 : 1));
     const { charged } = r.bank({ penalty, crashed, trackKm: r.tracker.trackKm, airborneSec: r.tracker.airborneSec, reason: 'mission-failed' });
     r.finish({

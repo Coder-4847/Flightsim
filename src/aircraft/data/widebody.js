@@ -33,7 +33,7 @@ export default {
 
   gear: {
     retractable: true, transitTime: 12, travel: 0.5, wheelRadius: 0.65, brakeMu: 0.5, steerMax: 65,
-    nose: { x: 19.5, y: -5.0, z: 0 },
+    nose: { x: 28.4, y: -5.0, z: 0 },
     mainLeft: { x: -2.2, y: -5.0, z: -5.5 },
     mainRight: { x: -2.2, y: -5.0, z: 5.5 },
   },

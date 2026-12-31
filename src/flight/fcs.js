@@ -42,6 +42,16 @@ export class FlightControlSystem {
       rudder += -damp.r * s.r + clamp(0.9 * s.beta, -0.3, 0.3); // yaw damper + turn coordination
     }
 
+    // Load limiter: a hard pull eases off near the g limit instead of folding the wing.
+    if (assist !== 'off' && !s.onGround) {
+      const lim = spec.limits;
+      const lead = s.nz + s.tas * s.q * 0.02; // where the load is heading
+      const over = (lead - 0.82 * lim.nzPos) / (0.3 * lim.nzPos);
+      const under = (lead - 0.82 * lim.nzNeg) / (0.3 * lim.nzNeg);
+      if (over > 0) elevator = Math.min(elevator, 1 - 1.3 * over);
+      else if (under > 0) elevator = Math.max(elevator, 1.3 * under - 1);
+    }
+
     if (assist === 'full') {
       // Bank-angle command: stick sets a target bank, centred stick returns wings level.
       const bankMax = 60 * DEG;
@@ -127,7 +137,12 @@ export class FlightControlSystem {
     out.elevator = clamp(elevator, -1, 1);
 
     const pMax = f.rollRate * DEG * clamp(1.2 - s.alpha / (20 * DEG), 0.35, 1);
-    out.aileron = clamp(f.kp * sched * (input.roll * pMax - s.p), -1, 1);
+    // Feed-forward: the aileron that balances the roll damping at the commanded rate. Without it the big wings
+    // (B-2, Concorde, SR-71) reached a quarter of the roll rate they were asked for.
+    const a = this.spec.aero;
+    const pCmd = input.roll * pMax;
+    const ff = (-a.clp * pCmd * this.spec.wing.span) / (2 * Math.max(s.tas, 60) * a.clDa * this.spec.controls.aileron * DEG);
+    out.aileron = clamp((airborne ? ff : 0) + f.kp * sched * (pCmd - s.p), -1, 1);
     out.rudder = clamp(input.yaw - 0.55 * s.r + 0.8 * clamp(s.beta, -0.3, 0.3), -1, 1);
     return out;
   }

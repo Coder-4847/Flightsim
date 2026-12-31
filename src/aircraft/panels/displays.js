@@ -98,7 +98,6 @@ function planform(id, sweep = 0) {
     nightfall: [[0, -1], [0.1, -0.35], [0.14, 0], [0.5, 0.62], [0.52, 0.8], [0.13, 0.86], [0.13, 0.95]],
     blackbird: [[0, -1], [0.1, -0.55], [0.1, -0.1], [0.24, 0.05], [0.29, -0.02], [0.34, 0.08], [0.52, 0.45], [0.52, 0.52], [0.34, 0.56], [0.33, 0.7], [0.25, 0.7], [0.2, 0.5], [0.05, 0.72]],
     x15: [[0, -1], [0.09, -0.6], [0.11, 0], [0.42, 0.3], [0.42, 0.42], [0.12, 0.42], [0.12, 0.62], [0.34, 0.82], [0.34, 0.92], [0.1, 0.92]],
-    x43: [[0.18, -1], [0.24, -0.5], [0.26, 0.4], [0.42, 0.62], [0.42, 0.85], [0.24, 0.85], [0.22, 1]],
     shuttle: [[0, -1], [0.1, -0.8], [0.15, -0.4], [0.16, -0.1], [0.24, 0.2], [0.63, 0.55], [0.63, 0.78], [0.17, 0.82], [0.15, 0.95]],
     concorde: [[0, -1], [0.05, -0.75], [0.05, -0.35], [0.14, -0.05], [0.24, 0.25], [0.42, 0.62], [0.42, 0.72], [0.06, 0.76], [0.02, 0.95]],
     raptor: [[0, -1], [0.1, -0.55], [0.2, -0.4], [0.24, -0.25], [0.68, 0.35], [0.68, 0.45], [0.27, 0.55], [0.5, 0.75], [0.42, 0.92], [0.18, 0.75], [0.14, 0.85]],
@@ -222,29 +221,6 @@ const screens = {
     if (mode === 'TURB') for (let i = 0; i < 4; i++) line(ctx, [[w * (0.36 + i * 0.03), y - h * 0.07], [w * (0.36 + i * 0.03), y + h * 0.07]], W, 3);
     text(ctx, `${mode}${sp.sel.cycle === 0 ? '  AUTO' : sp.has.has('cycle') ? '  MANUAL' : ''}`, w * 0.06, h * 0.78, h * 0.065, cols[mode]);
     text(ctx, `THRUST ${(t.engines.reduce((a, b) => a + b.thrust, 0) / 1000).toFixed(0)} kN`, w * 0.06, h * 0.9, h * 0.055, W); text(ctx, `FUEL ${fmt(t.fuel)} kg`, w * 0.94, h * 0.9, h * 0.055, t.fuel < t.fuelCapacity * 0.12 ? R : W, 'right');
-    if (sp.has.has('cowl')) text(ctx, sp.pos.cowl > 0.9 ? 'COWL OPEN' : 'COWL SHUT', w * 0.94, h * 0.78, h * 0.06, sp.pos.cowl > 0.9 ? G : A, 'right');
-  },
-
-  /** Strip charts of a ground control room. */
-  charts: (ctx, w, h, t, m) => {
-    back(ctx, w, h, '#03110a');
-    const rows = track(m, t);
-    [['MACH', 0, 11, t.mach.toFixed(2)], ['DYN PRESS kPa', 1, 120, (t.qbar / 1000).toFixed(0)], ['ALPHA deg', 2, 20, t.alpha.toFixed(1)], ['SKIN °C', 3, 2000, fmt(t.skinC)]].forEach(([name, k, max, v], i) => {
-      const y0 = h * (0.02 + i * 0.245); const hh = h * 0.225;
-      ctx.strokeStyle = 'rgba(70,240,140,0.16)'; ctx.lineWidth = 1; for (let j = 0; j <= 12; j++) { ctx.beginPath(); ctx.moveTo(w * j / 12, y0); ctx.lineTo(w * j / 12, y0 + hh); ctx.stroke(); } for (let j = 0; j <= 3; j++) { ctx.beginPath(); ctx.moveTo(0, y0 + hh * j / 3); ctx.lineTo(w, y0 + hh * j / 3); ctx.stroke(); }
-      line(ctx, rows.map((r, j) => [(j / 180) * w, y0 + hh * (1 - clamp(r[k] / max, 0, 1))]), G, 2.5);
-      text(ctx, name, w * 0.02, y0 + hh * 0.18, h * 0.045, '#9fd8b8'); text(ctx, v, w * 0.98, y0 + hh * 0.22, h * 0.07, W, 'right');
-    });
-  },
-
-  /** Booster stack and the event sequence of a scramjet flight. */
-  sequence: (ctx, w, h, t, m) => {
-    back(ctx, w, h, '#0a1016', 'SEQUENCE');
-    const sp = m.special; const b = sp.boost; const e = eng(0, t);
-    const steps_ = [['IGNITION', b && (b.burning || b.left < 72)], ['BURN-OUT', b && b.left <= 0], ['SEPARATION', b && !b.attached], ['COWL OPEN', sp.pos.cowl > 0.9], ['SCRAMJET', e.thrust > 1 && sp.mode === 'SCRAM' && !(b?.attached)]];
-    steps_.forEach(([n, on], i) => { const y = h * (0.17 + i * 0.105); ctx.fillStyle = on ? G : '#202a33'; ctx.fillRect(w * 0.06, y - h * 0.03, h * 0.06, h * 0.06); text(ctx, n, w * 0.2, y, h * 0.06, on ? W : D); });
-    if (b?.attached) { text(ctx, `BOOSTER ${b.left.toFixed(0)} s`, w * 0.06, h * 0.75, h * 0.065, b.burning ? A : W); ctx.fillStyle = '#202a33'; ctx.fillRect(w * 0.06, h * 0.8, w * 0.88, h * 0.05); ctx.fillStyle = A; ctx.fillRect(w * 0.06, h * 0.8, w * 0.88 * (b.left / 72), h * 0.05); }
-    text(ctx, `HYDROGEN ${t.fuel.toFixed(0)} kg`, w * 0.06, h * 0.92, h * 0.06, W);
   },
 
   /** Radar signature against rings of detection range. */

@@ -86,7 +86,7 @@ export class Replay {
     let i = o + 31;
     for (const w of g.wheels) { b[i++] = w.compression; b[i++] = w.spin; }
     b[i++] = bit(g.weightOnWheels, 0) + bit(c.lights, 1) + bit(c.gearDown, 2) + bit(m.stalled, 3) + bit(m.stallWarning, 4) + bit(c.speedbrake, 5) + bit(m.sys.powered !== false, 6)
-      + bit(sp.finOn, 7) + bit(sp.boost?.attached, 8) + bit(sp.boost?.burning, 9) + bit(m.airframe.burning, 10)
+      + bit(sp.finOn, 7) + bit(m.airframe.burning, 10)
       + g.wheels.reduce((n, w, k) => n + bit(w.onGround, 11 + k) + bit(w.burst, 14 + k) + bit(w.gone, 17 + k), 0);
     b[i++] = g.strikes.reduce((n, p, k) => n + (k < 23 ? bit(p.load > 0, k) : 0), 0);
     let on = 0; let on2 = 0;
@@ -105,7 +105,7 @@ export class Replay {
     const m = this.model; const sp = m.special;
     const vec = ['pos', 'prevPos', 'vel', 'w', 'q', 'prevQ'].map((k) => [m[k], m[k].clone()]);
     const flat = [[m.surfaces], [m.air], [sp.pos], [sp.on], [m.controls], [m.airframe, ['burning', 'fire']], [m.gear, ['extension', 'steerAngle', 'weightOnWheels']],
-      [m, ['agl', 'stalled', 'stallWarning', 'crashed', 'time']], [sp, ['mode', 'skinT', 'edgeT', 'airT', 'hoverK', 'tilt', 'finOn']], ...(sp.boost ? [[sp.boost]] : []),
+      [m, ['agl', 'stalled', 'stallWarning', 'crashed', 'time']], [sp, ['mode', 'skinT', 'edgeT', 'airT', 'hoverK', 'tilt', 'finOn']],
       ...m.engines.map((e) => [e, ['spool', 'afterburner', 'thrust', 'running', 'failed']]), ...m.gear.wheels.map((w) => [w, ['compression', 'spin', 'onGround', 'burst', 'gone', 'load']]), ...m.gear.strikes.map((s) => [s, ['load']])]
       .map(([o, keys]) => [o, (keys ?? Object.keys(o)).filter((k) => typeof Object.getOwnPropertyDescriptor(o, k)?.get === 'undefined' && k in o).map((k) => [k, o[k]])]);
     const throttle = [...m.controls.throttle]; const fuel = m.tanks.length ? m.tanks.map((t) => t.content) : m._fuel;
@@ -131,7 +131,6 @@ export class Replay {
     const a = m.air; a.nz = L(20); a.alpha = L(21); a.beta = L(22); a.tas = L(23); a.mach = L(24); a.ias = L(25); a.sigma = L(26); a.separation = L(27); a.cl = L(28); a.qbar = L(29); m.agl = L(30);
     m.gear.wheels.forEach((w, n) => { w.compression = L(31 + n * 2); w.spin = L(32 + n * 2); });
     const c = m.controls; const v = N(37); m.gear.weightOnWheels = has(v, 0); c.lights = has(v, 1); c.gearDown = has(v, 2); m.stalled = has(v, 3); m.stallWarning = has(v, 4); c.speedbrake = has(v, 5); sp.finOn = has(v, 7);
-    if (sp.boost) { sp.boost.attached = has(v, 8); sp.boost.burning = has(v, 9); }
     m.airframe.burning = has(v, 10); m.gear.wheels.forEach((w, n) => { w.onGround = has(v, 11 + n); w.burst = has(v, 14 + n); w.gone = has(v, 17 + n); w.load = w.onGround ? 1000 : 0; });
     m.gear.strikes.forEach((p, n) => { p.load = n < 23 && has(N(38), n) ? m.mass * 3 : 0; });
     this.onKeys.forEach((key, n) => { sp.on[key] = n < 20 ? has(N(39), n) : has(N(40), n - 20); });

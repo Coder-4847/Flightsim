@@ -20,10 +20,6 @@ export const special = {
     for (const [x, y, r, a] of [[6.6, 0, 1.4, 0.3], [-5.5, 0.2, 1.6, 0.25], [-1, 0.3, 2.2, 0.16]]) s.stain('fuse', '*', x, y, r, 0.6, a, '120,92,70'); s.stain('wing', '*', -0.8, 2.2, 1.6, 1.6, 0.25, '96,86,96'); s.streaks('fuse', '*', { x: [-6, 6], y0: -0.7, y1: 0.7, len: 0.9, n: 90, a: 0.16, color: '150,146,140' }); s.stain('fuse', 'b', 1.6, 0, 1.5, 0.55, 0.45, '222,228,232'); s.stain('fuse', 's', 1.6, -0.55, 1.5, 0.2, 0.4, '222,228,232');
     const w = L.regColor ?? '#e8e8e8'; s.text('fuse', 's', 'X-15', 4.4, 0.3, 0.25, w, { align: 'center', font: '800' }); s.text('fuse', 's', 'U.S. AIR FORCE', -0.2, -0.1, 0.24, w, { align: 'center', font: '700' }); s.poly('fin', 's', [[-3, 1.62], [-8, 1.62], [-8, 2.12], [-3, 2.12]], '#d4a11c'); s.text('fin', 's', 'NASA', -6.0, 1.75, 0.3, '#17181a', { align: 'center', font: '800' }); s.text('fin', 's', (spec.registration ?? '66670').replace('56-', '6'), -5.9, 1.36, 0.17, w, { align: 'center' }); s.poly('wing', 't', [[1, 2.9], [-4, 2.9], [-4, 3.1], [1, 3.1]], '#d4a11c'); s.text('fuse', 's', 'RESCUE', 4.7, 0.36, 0.06, '#d4a11c');
   },
-  x43(s, L) {
-    s.rough = 0.55; s.metal = 0.15; s.base('*', '*', L.base ?? '#23262b'); s.base('fuse', 'b', '#131417'); s.poly('fuse', '*', [[1.35, -2], [2.4, -2], [2.4, 2], [1.35, 2]], '#3a3c40', { r: 0.5, m: 0.5 }); const C = { c: '110,114,120', d: 0.4, w: 0.004 };
-    for (let k = 0; k < 24; k++) s.seam('fuse', 'tb', [[1.3 - k * 0.13, 0], [1.3 - k * 0.13, 1]], { ...C, d: 0.3 }); for (let k = 1; k < 5; k++) s.seam('fuse', 'tb', [[1.3, k * 0.12], [-1.8, k * 0.12]], { ...C, d: 0.3 }); s.outlines(C); const w = L.regColor ?? '#e8e8e8'; s.text('fin', 's', 'NASA', -1.36, 0.3, 0.1, w, { align: 'center', font: '700' }); s.poly('wing', 't', [[0, 0.98], [-3, 0.98], [-3, 1.2], [0, 1.2]], '#b3282d');
-  },
   nightfall(s, L) {
     const top = L.base ?? '#2b2f38'; const dk = mix(top, '#0d0e10', 0.72); const mid = mix(top, '#16181b', 0.6); s.rough = 0.4; s.metal = 0.5; s.base('*', '*', mid); s.base('*', 'b', dk);
     // Tailored hot structure: ceramic edges, metallic acreage panels, black ablator round the nozzles.

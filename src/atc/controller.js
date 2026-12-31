@@ -21,9 +21,9 @@ const NM = 1852;
 const CRUISE_ALT = {
   cessna172: 4500, caravan: 7500, trainer: 15000, kingair: 14000, turboprop72: 17000, citation: 31000, bizjet: 41000,
   regional: 29000, narrowbody: 35000, widebody: 37000, jumbo: 35000, fighter: 25000, hornet: 25000, heavyfighter: 28000,
-  tomcat: 27000, raptor: 35000, lightning: 30000, osprey: 12000, spirit: 39000, blackbird: 45000, concorde: 45000, nightfall: 45000, x15: 40000, x43: 40000, shuttle: 40000,
+  tomcat: 27000, raptor: 35000, lightning: 30000, osprey: 12000, spirit: 39000, blackbird: 45000, concorde: 45000, nightfall: 45000, x15: 40000, shuttle: 40000,
 };
-const CEILING = { cessna172: 13000, caravan: 20000, trainer: 30000, kingair: 30000, turboprop72: 25000, citation: 45000, bizjet: 51000, regional: 37000, narrowbody: 39000, widebody: 43000, jumbo: 43000, fighter: 50000, hornet: 45000, heavyfighter: 50000, tomcat: 50000, raptor: 58000, lightning: 48000, osprey: 24000, spirit: 48000, blackbird: 80000, concorde: 59000, nightfall: 100000, x15: 100000, x43: 100000, shuttle: 100000 };
+const CEILING = { cessna172: 13000, caravan: 20000, trainer: 30000, kingair: 30000, turboprop72: 25000, citation: 45000, bizjet: 51000, regional: 37000, narrowbody: 39000, widebody: 43000, jumbo: 43000, fighter: 50000, hornet: 45000, heavyfighter: 50000, tomcat: 50000, raptor: 58000, lightning: 48000, osprey: 24000, spirit: 48000, blackbird: 80000, concorde: 59000, nightfall: 100000, x15: 100000, shuttle: 100000 };
 
 const pick = (list, n) => list[Math.abs(n) % list.length];
 

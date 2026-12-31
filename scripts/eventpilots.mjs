@@ -87,7 +87,6 @@ Object.assign(pilots, {
       else if (g.mach === 2) gamma = clamp((ias - 465) * 0.05, -2, 3);
       else if (g.mach === 3) gamma = clamp((ias - 425) * 0.05, -2, 5);
       else if (g.apogee) { if (!m.special.on.rocket) m.special.perform('rocket', m); gamma = alt < 16000 ? 25 : 62; }
-      else if (g.peak) { const b = m.special.boost; if (b?.attached && !b.burning && b.left > 0) m.special.perform('booster', m); if (b?.attached && b.left <= 0) m.special.perform('separate', m); if (M > 4.6 && !m.special.on.cowl) m.special.perform('cowl', m); if (m.special.has.has('cooling') && M > 4 && !m.special.on.cooling) m.special.perform('cooling', m); gamma = clamp((ias - 620) * 0.03 + (22000 - alt) * 0.0006, -2, 14); }
       else if (g.mach === 10) { if (M > 3 && !m.special.on.cooling) m.special.perform('cooling', m); gamma = M < 1.3 && alt > 9000 ? -3 : clamp((ias - 540) * 0.04, -2, 10); }
       along(m, h0, gamma, dt, { maxG: g.alt || g.apogee ? 4 : 2.5 }); c.throttle.fill(g.trap && ias > m.spec.limits.vne * 0.97 ? 0.5 : 1);
     };

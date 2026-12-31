@@ -9,7 +9,7 @@ export function createIntro({ settings, onDone }) {
     h('div.intro-card',
       logoMark(72),
       h('h1', 'FLIGHT', h('span', ' SIM')),
-      h('p.intro-tag', 'Four maps · 25 aircraft · one sky'),
+      h('p.intro-tag', 'Four maps · 24 aircraft · one sky'),
       h('p.intro-skip', 'Press any key to begin')));
   let finished = false;
   let timer = 0;

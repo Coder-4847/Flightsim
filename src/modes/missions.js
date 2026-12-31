@@ -125,7 +125,7 @@ export const missionById = (id) => BY_ID.get(id) ?? null;
 export const CRUISE_BURN = {
   cessna172: 18, caravan: 193, trainer: 706, kingair: 410, turboprop72: 1009, citation: 1497, bizjet: 3527, regional: 2663,
   narrowbody: 4807, widebody: 11226, jumbo: 16987, fighter: 1775, hornet: 2748, heavyfighter: 4629,
-  tomcat: 4200, raptor: 4400, lightning: 3100, osprey: 1500, spirit: 9000, blackbird: 9500, concorde: 20500, nightfall: 9000, x15: 9000, x43: 400, shuttle: 9000,
+  tomcat: 4200, raptor: 4400, lightning: 3100, osprey: 1500, spirit: 9000, blackbird: 9500, concorde: 20500, nightfall: 9000, x15: 9000, shuttle: 9000,
 };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

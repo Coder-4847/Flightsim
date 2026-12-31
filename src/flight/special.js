@@ -54,9 +54,6 @@ export const FEATURES = {
   payload: def('PAYLOAD BAY', 'Payload bay doors: open only above 40 km', { time: 9 }),
   rocket: def('ROCKET ARM', 'Ignites the rocket; the throttle sets its thrust', { tone: 'red', guard: true }),
   ventral: def('DROP FIN', 'Jettisons the lower fin so the skids can reach the ground', { kind: 'push', tone: 'amber' }),
-  booster: def('BOOSTER', 'Fires the booster rocket: about 70 seconds, cannot be stopped', { tone: 'red', guard: true }),
-  separate: def('SEPARATE', 'Drops the spent booster', { kind: 'push', tone: 'amber' }),
-  cowl: def('INLET COWL', 'Opens the scramjet inlet (above Mach 4.5)', { time: 1.5 }),
   cycle: def('ENGINE MODE', 'AUTO picks for you: turbine to Mach 3, ramjet Mach 2 to 6, scramjet above Mach 5', { kind: 'select', time: 0.5, options: [['AUTO', 0], ['TURB', 0.33], ['RAM', 0.66], ['SCRAM', 1]] }),
   cooling: def('SKIN COOL', 'Pumps cold fuel under the skin: keeps the airframe alive above Mach 6', { tone: 'cyan' }),
   shield: def('HEAT SHIELD', 'Slides an armoured visor over the windscreen; you fly on cameras', { tone: 'amber', time: 3 }),
@@ -64,8 +61,6 @@ export const FEATURES = {
 
 /** Features switched on at the start of every flight. */
 const DEFAULT_ON = new Set(['reheat', 'sweepAuto', 'inletAuto', 'autobrake', 'spoilers', 'belts', 'autoNacelle', 'rcs', 'vector']);
-
-const BOOST = { mass: 1500, propellant: 7500, time: 72, thrust: 270000, lift: 7 };
 
 export class SpecialSystems {
   constructor(spec) {
@@ -87,11 +82,10 @@ export class SpecialSystems {
     if (this.has.has('nose') && mode !== 'air') { this.sel.nose = mode === 'final' ? 2 : 1; this.pos.nose = mode === 'final' ? 1 : 0.4; }
     if (this.has.has('fuelTrim')) this.pos.fuelTrim = 0;
     if (this.has.has('nacelle') && mode === 'runway') { this.val.nacelle = this.pos.nacelle = 1; }
-    if (this.has.has('booster')) this.boost = { left: BOOST.time, attached: mode !== 'final', burning: false };
-    else this.boost = null;
-    this.mode = this.spec.engines.spec.turbine === false ? 'SCRAM' : 'TURB'; // running cycle of the combined engine
+    this.mode = 'TURB'; // running cycle of the combined engine
     this.unstart = this.spec.engines.positions.map(() => 0);
     this.unstarts = 0;
+    this.limited = false; // speed protection is holding the power back
     this.chuteState = 0; // 0 packed, 1 open, 2 gone
     this.finOn = this.has.has('ventral');
     this.skinT = 288; this.airT = 288; this.edgeT = undefined; // K, hottest part of the skin
@@ -105,7 +99,6 @@ export class SpecialSystems {
     this.auto = { flown: mode !== 'runway' }; // one-shot latches for automatic actions
     this.events = []; // things the effects and sounds react to: 'flares', 'chute', 'unstart', ...
     this.#neutral();
-    if (this.boost?.attached) this.clK = BOOST.lift;
     if (this.has.has('sweep') && mode === 'air') this.pos.sweep = 0;
   }
 
@@ -114,11 +107,6 @@ export class SpecialSystems {
     this.clK = 1; this.cdiK = 1; this.mcrit = 0; this.waveK = 1; // wing changes
     this.cgShift = 0;
     this.brake = 0; // wheel brakes applied by the autobrake
-  }
-
-  /** Extra mass carried outside the airframe (the booster stack). */
-  get mass() {
-    return this.boost?.attached ? BOOST.mass + BOOST.propellant * Math.max(0, this.boost.left / BOOST.time) : 0;
   }
 
   /** Work a control. Returns the message for the pilot. */
@@ -188,22 +176,6 @@ export class SpecialSystems {
         if (ground) return say('Drop the lower fin in the air');
         this.finOn = false; this.events.push('ventral');
         return say('Lower fin dropped: skids clear');
-      case 'booster':
-        if (!this.boost?.attached) return say('The booster is gone');
-        if (this.boost.burning) return say('The booster cannot be shut down');
-        if (this.boost.left <= 0) return say('The booster is burnt out: separate');
-        this.boost.burning = true; this.on.booster = true; this.events.push('ignite');
-        m.controls.parkingBrake = false;
-        return say('Booster ignition');
-      case 'separate':
-        if (!this.boost?.attached) return say('Already separated');
-        if (this.boost.burning) return say('Wait for booster burn-out');
-        if (ground) return say('Separate in the air');
-        this.boost.attached = false; this.on.booster = false; this.events.push('separate');
-        return say('Booster away');
-      case 'cowl':
-        if (turnOn && air.mach < 4.5) return say('Inlet cowl: above Mach 4.5');
-        break;
       case 'restart':
         this.unstart.fill(0);
         return say('Inlets restarted');
@@ -256,7 +228,6 @@ export class SpecialSystems {
       this.cd += 0.006 * miss * miss;
     }
     if (this.finOn) this.cd += 0.004;
-    if (this.boost?.attached) { this.clK = BOOST.lift; this.cd += 0.25; }
 
     // Tilt of the thrust line: 0 = forward, 1 = straight up.
     this.tilt = pos.stovl ?? pos.nacelle ?? 0;
@@ -274,12 +245,6 @@ export class SpecialSystems {
       const v = Math.hypot(m.vel.x, m.vel.z);
       if (Math.max(...m.controls.throttle) > 0.6 && !on.reverse && !on.beta) { this.auto.landed = false; this.auto.flown = false; m.controls.speedbrake = false; }
       else if (v > 8) this.brake = 0.55; else { this.auto.landed = false; this.auto.flown = false; }
-    }
-
-    // Booster stack.
-    if (this.boost?.burning) {
-      this.boost.left -= dt;
-      if (this.boost.left <= 0) { this.boost.left = 0; this.boost.burning = false; on.booster = false; this.events.push('burnout'); }
     }
 
     // Inlet unstart (high-Mach inlets with moving spikes).
@@ -340,9 +305,14 @@ export class SpecialSystems {
     if (this.tilt > 0.02 && this.has.has('stovl')) env.reheat = false;
     env.reverse = this.pos.reverse ?? this.pos.beta ?? 0;
     env.lit = !this.has.has('rocket') || this.on.rocket;
-    env.cowl = this.pos.cowl ?? 1;
     env.mode = this.mode;
-    env.k = this.unstart[i] ? 0.12 : 1;
+    // Speed protection: the engine computers ease the power off just before the airspeed or Mach limit, so full
+    // throttle alone never tears a jet apart. A dive still can, and with the assist off nothing holds you back.
+    const type = this.spec.engines.spec.type;
+    const guarded = env.protect && (type !== 'rocket' && type !== 'piston');
+    const over = guarded ? Math.max(smoothstep(0.94, 0.985, (env.tas * Math.sqrt(env.sigma)) / (this.spec.limits.vne * KT)), smoothstep(0.97, 1, env.mach / (this.spec.limits.mmo ?? 99))) : 0;
+    this.limited = over > 0.15;
+    env.k = (this.unstart[i] ? 0.12 : 1) * (1 - 0.95 * over);
     // In vertical lift the fan adds a lot of cold air to the jet.
     env.lift = this.has.has('stovl') ? this.pos.stovl : 0;
     return env;
@@ -363,7 +333,6 @@ export class SpecialSystems {
     }
     if (this.hoverK > 0.01) this.#hover(m, air, torque, I, dt);
 
-    if (this.boost?.burning) force.x += BOOST.thrust;
     if (on.oms && m.fuel > 0 && !m.gear.weightOnWheels) { force.x += 53000; m.drainFuel(17 * dt); }
 
     // Thrust vectoring adds pitch power that does not depend on airspeed.

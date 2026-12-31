@@ -124,29 +124,6 @@ export const x15 = craft({
   minRunway: 2600, ceiling: 350000, geometry: { wingHeight: 0, length: 15.5 },
 });
 
-export const x43 = craft({
-  id: 'x43', name: 'X-43A Hyper-X', maker: 'Scramjet demonstrator', class: 'Experimental', registration: 'NX-43A',
-  blurb: 'A flying engine. Ride the booster past Mach 6, separate, open the cowl and light the scramjet.',
-  mass: { empty: 1300, payload: 20, fuelCapacity: 160, fuelStart: 160, ref: 1450 },
-  wing: { area: 6.2, span: 2.1, chord: 2.9, sweep: 40 }, stall: 175, rollInertia: 5,
-  aero: { cl0: 0.02, vortex: 1.0, cd0: 0.021, oswald: 0.8, waveDrag: 0.03, hyper: 0.4, gearCd: 0.05, speedbrakeCd: 0.12, clDa: 0.16 },
-  fcs: { nzMax: 5, nzMin: -2, alphaLimit: 17, rollRate: 120 },
-  gear: gear(1.35, -0.55, -0.75, 0.55, { travel: 0.14, transitTime: 1.5, wheelRadius: 0.1, brakeMu: 0.35, skids: true }),
-  strike: [{ x: -1.8, y: -0.25, z: 0 }, { x: -1.2, y: 0, z: -1 }, { x: -1.2, y: 0, z: 1 }, { x: 0.4, y: -0.35, z: 0 }],
-  engines: {
-    spec: { type: 'combined', turbine: false, thrust: 1, thrustDry: 1, capture: 0.42, idle: 0.12, spoolUp: 0.8, spoolDown: 0.5, isp: 2600, fuelFlowIdle: 0, fuelFlowMax: 0.8, rpmMax: 100 },
-    positions: [{ x: -0.8, y: -0.2, z: 0 }],
-  },
-  limits: { vne: 1100, mmo: 11, nzPos: 8, nzNeg: -4, hardLanding: 4, crashLanding: 6.5, tmax: 1900 },
-  speeds: { cruise: 300, climb: 480, vr: 190, vx: 300, vy: 400, vapp: 220, vfe: 320, vno: 800 },
-  features: ['booster', 'separate', 'cowl', 'rcs'],
-  entryAlpha: 6, glider: { angle: 18, speed: 300, short: 700, spiral: 0.25 }, remote: true,
-  airStart: { altitude: 12200, speed: 270 }, finalStart: { distance: 7000, angle: 14, speed: 290 },
-  livery: { base: '#23262b', belly: '#17191d', wing: '#1c1f24', roughness: 0.55, metalness: 0.1, regColor: '#e8e8e8', tip: 0xd9dce0 },
-  cockpit: { eye: { x: 0.9, y: 0.4, z: 0 }, panel: 'x43', seats: 0, yoke: 'stick' },
-  minRunway: 2600, ceiling: 120000, geometry: { wingHeight: 0, length: 3.7 },
-});
-
 export const nightfall = craft({
   id: 'nightfall', name: 'Nightfall H-10', maker: 'Hypersonic prototype', class: 'Experimental', registration: 'X-NF10',
   blurb: 'An original Mach 10 design: one engine that turns from turbine to ramjet to scramjet as you climb and accelerate.',
@@ -157,11 +134,11 @@ export const nightfall = craft({
   gear: gear(9.4, -2.2, -3.1, 2.3, { wheelRadius: 0.42 }),
   strike: [{ x: -14, y: -0.1, z: 0 }, { x: -11, y: 0.1, z: -7.2 }, { x: -11, y: 0.1, z: 7.2 }, { x: 0, y: -1.5, z: 0 }],
   engines: {
-    spec: { type: 'combined', afterburner: true, thrust: 170000, thrustDry: 112000, abThreshold: 0.85, capture: 2.6, idle: 0.12, spoolUp: 3, spoolDown: 2, isp: 3000, fuelFlowIdle: 0.12, fuelFlowMax: 3, fuelFlowAb: 5, rpmMax: 100 },
+    spec: { type: 'combined', afterburner: true, thrust: 205000, thrustDry: 140000, abThreshold: 0.85, capture: 2.6, idle: 0.12, spoolUp: 3, spoolDown: 2, isp: 3000, fuelFlowIdle: 0.12, fuelFlowMax: 3, fuelFlowAb: 5, rpmMax: 100 },
     positions: [{ x: -11, y: -0.6, z: -1.5 }, { x: -11, y: -0.6, z: 1.5 }],
   },
-  limits: { vne: 650, mmo: 10.6, nzPos: 6, nzNeg: -2, hardLanding: 3, crashLanding: 5, tmax: 850 },
-  speeds: { cruise: 380, climb: 500, climbMach: 10, vr: 165, vx: 260, vy: 420, vapp: 158, vfe: 280, vno: 600 },
+  limits: { vne: 850, mmo: 10.6, nzPos: 6, nzNeg: -2, hardLanding: 3, crashLanding: 5, tmax: 850 },
+  speeds: { cruise: 380, climb: 500, climbMach: 10, vr: 165, vx: 260, vy: 420, vapp: 158, vfe: 280, vno: 780 },
   features: ['cycle', 'cooling', 'shield', 'rcs', 'stealth', 'chute', 'reheat'],
   chuteArea: 15, entryAlpha: 7,
   livery: { base: '#2b2f38', belly: '#22252c', wing: '#292d35', roughness: 0.42, metalness: 0.25, regColor: '#c9763a', tip: 0xc9763a },
@@ -260,7 +237,7 @@ export const osprey = craft({
   wing: { area: 35.5, span: 14.2, chord: 2.55, sweep: -5 }, stall: 118, rollInertia: 6,
   flaps: { rate: 8, takeoffStage: 1, landingStage: 2, stages: [{ deg: 0, vs: 118, cd: 0 }, { deg: 20, vs: 104, cd: 0.02 }, { deg: 40, vs: 96, cd: 0.05 }] },
   aero: { cl0: 0.25, cd0: 0.042, oswald: 0.85, waveDrag: 0.05, machCrit: 0.55, hyper: 0, gearCd: 0.03, speedbrakeCd: 0, cmAlpha: -0.8, cmq: -16, cmDe: 1.1, clp: -0.45, clDa: 0.26 },
-  fcs: { nzMax: 3, nzMin: -0.8, alphaLimit: 16, rollRate: 60 },
+  fcs: { nzMax: 3, nzMin: -0.8, alphaLimit: 16, rollRate: 60, kp: 1.3 },
   gear: gear(6.3, -1.1, -2.3, 2.3, { wheelRadius: 0.36, transitTime: 6 }),
   strike: [{ x: -8.5, y: 0.2, z: 0 }, { x: 0, y: -1.45, z: 0 }, { x: 6.5, y: -1.2, z: 0 }],
   engines: {
@@ -275,4 +252,4 @@ export const osprey = craft({
   minRunway: 600, ceiling: 25000, geometry: { wingHeight: 1.4, length: 17.5 },
 });
 
-export const EXOTIC = [concorde, tomcat, raptor, lightning, osprey, spirit, blackbird, x15, x43, shuttle, nightfall];
+export const EXOTIC = [concorde, tomcat, raptor, lightning, osprey, spirit, blackbird, x15, shuttle, nightfall];

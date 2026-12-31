@@ -84,9 +84,9 @@ export function createSlimHud(hud) {
       const f = FEATURES[id]; const n = keys.indexOf(id); const val = h('em'); const b = h('button.sl-feat', { type: 'button', title: f.tip }, n >= 0 ? h('kbd', String(n + 2)) : null, h('span', f.label), val); b.addEventListener('pointerdown', (e) => e.preventDefault());
       b.addEventListener('click', () => c.feature(id, f.kind === 'lever' ? (sp.val[id] >= 0.95 ? 0 : Math.min(1, sp.val[id] + 0.25)) : f.kind === 'select' ? (sp.sel[id] + 1) % f.options.length : undefined));
       list.push(() => {
-        const on = f.kind === 'lever' ? sp.pos[id] > 0.02 : f.kind === 'select' ? sp.sel[id] > 0 : id === 'ventral' ? !sp.finOn : id === 'separate' ? sp.boost && !sp.boost.attached : f.kind === 'push' ? false : sp.on[id];
+        const on = f.kind === 'lever' ? sp.pos[id] > 0.02 : f.kind === 'select' ? sp.sel[id] > 0 : id === 'ventral' ? !sp.finOn : f.kind === 'push' ? false : sp.on[id];
         const s = f.kind === 'lever' ? f.show(sp.pos[id]) : f.kind === 'select' ? f.options[sp.sel[id]]?.[0] ?? '' : ''; if (val.textContent !== s) val.textContent = s; b.classList.toggle('on', !!on);
-        b.classList.toggle('call', (id === 'restart' && sp.unstart.some(Boolean)) || (id === 'separate' && !!sp.boost?.attached && sp.boost.left <= 0));
+        b.classList.toggle('call', id === 'restart' && sp.unstart.some(Boolean));
       });
       return b;
     })); feats.hidden = !sp.ids.length;

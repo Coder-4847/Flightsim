@@ -64,7 +64,6 @@ for (const spec of AIRCRAFT) {
     const g = spec.glider;
     const x = airport.x - d.z * 4000 + d.x * 2000; const z = airport.z + d.x * 4000 + d.z * 2000;
     m.reset({ mode: 'air', x, z, heading: end.heading, altitude: airport.elevation + (spec.id === 'x15' ? 11000 : g ? 15000 : 1300), speed: (g ? g.speed : spec.speeds.cruise) * KT, ...(g ? { fuel: spec.airStart?.fuel ?? 0 } : {}) });
-    if (m.special.boost) { m.special.boost.attached = false; }
     m.step(dt); m.telemetry;
     ap.land(m, airport, end.id);
     let td = null;

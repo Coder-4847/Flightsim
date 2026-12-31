@@ -8,7 +8,7 @@ import { MAPS } from '../world/maps.js';
 // (or asking for new ones) brings the next. Everything follows from the board number in the save, so nothing else is stored.
 
 export const BOARD_SIZE = 6;
-const NOT_FOR_HIRE = new Set(['x15', 'x43', 'shuttle', 'nightfall', 'blackbird']);
+const NOT_FOR_HIRE = new Set(['x15', 'shuttle', 'nightfall', 'blackbird']);
 const CLIENTS = ['Meridian Air Freight', 'Blue Lantern Tours', 'the Highland Clinic', 'Orchard and Sons', 'the Survey Office', 'Northwind Logistics', 'the harbour authority', 'a film crew', 'Sable Mining', 'the university', 'Tern Island Lodge', 'the postal service'];
 const PAX = ['Seats sold out', 'Crew change', 'The late connection', 'Wedding party', 'Company outing', 'Scheduled service']; const CARGO = ['Spare parts', 'Medical supplies', 'Fresh fish', 'Machine tools', 'Overnight parcels', 'Seed stock'];
 const FERRY = ['Ferry flight', 'Return to base', 'Handover', 'Check flight']; const TOUR = ['The scenic route', 'Aerial survey', 'Photo flight', 'Sightseers']; const SHORT = ['Tight schedule', 'Against the clock', 'Priority']; const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) / 1000;

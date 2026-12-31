@@ -8,11 +8,10 @@ import { getAirport, buildMap } from '../world/mapBuilder.js';
 //       { alt }             time until this height (m) is reached
 //       { trap, below }     mean speed over `trap` metres flown lower than `below` metres above the ground (km/h)
 //       { apogee }          greatest height reached (m); ends once the aircraft is clearly coming down again
-//       { peak }            highest Mach number; ends once it falls 8% from its best
 
 const S = (id, title, blurb, aircraft, map, goal, o) => ({ id, title, blurb, aircraft, map, goal, kind: 'speed', better: goal.mach || goal.alt ? 'low' : 'high', hour: 11, sky: 'clear', weather: 'calm', start: 'runway', testLimit: 600, ...o });
-const kmh = (v) => `${Math.round(v).toLocaleString('en-US')} km/h`; const metres = (v) => `${Math.round(v).toLocaleString('en-US')} m`; const machs = (v) => `Mach ${v.toFixed(2)}`;
-const textFor = (d) => (d.goal.trap ? kmh : d.goal.apogee ? metres : d.goal.peak ? machs : timeText);
+const kmh = (v) => `${Math.round(v).toLocaleString('en-US')} km/h`; const metres = (v) => `${Math.round(v).toLocaleString('en-US')} m`;
+const textFor = (d) => (d.goal.trap ? kmh : d.goal.apogee ? metres : timeText);
 
 export const RUNS = [
   S('s1', 'Boom', 'Brakes off to Mach 1. Full afterburner, gear up early, and stay low until it lets go.', 'fighter', 'desert', { mach: 1 }, { level: 1, airport: 'DSAL', medals: [52, 41, 35, 31], reward: 4000 }),
@@ -21,7 +20,6 @@ export const RUNS = [
   S('s4', 'Twice the Speed of Sound', 'Concorde, already high over the desert. Reheat in, nose down a touch, and through Mach 2.', 'concorde', 'desert', { mach: 2 }, { level: 2, spawn: { x: 0, z: 20000, altitude: 13500, heading: 0, kt: 400 }, hour: 16, medals: [420, 330, 285, 250], reward: 8000 }),
   S('s5', 'The Habu', 'Mach 3 in the Blackbird. Trade height for speed through the hard part, and watch the inlets.', 'blackbird', 'desert', { mach: 3 }, { level: 2, spawn: { x: 0, z: 21000, altitude: 19000, heading: 0, kt: 415 }, hour: 17.8, medals: [420, 330, 285, 250], reward: 9000 }),
   S('s6', 'Edge of Space', 'Dropped at 13 kilometres with a rocket behind you. Point it up. How high does the sky go?', 'x15', 'desert', { apogee: true }, { level: 3, spawn: { x: 0, z: 18000, altitude: 13700, heading: 0, kt: 240 }, hour: 12, medals: [60000, 90000, 120000, 150000], reward: 12000 }),
-  S('s7', 'Hyper-X', 'Light the booster, drop it when it is spent, open the inlet and see what a scramjet can do.', 'x43', 'desert', { peak: true }, { level: 3, spawn: { x: 0, z: 20000, altitude: 13000, heading: 0, kt: 300 }, hour: 14, medals: [5, 6.5, 7.6, 8.5], reward: 12000 }),
   S('s8', 'Mach Ten', 'They want Mach ten. Give them Mach ten. Cool the skin, climb with the speed, and do not ask for more.', 'nightfall', 'desert', { mach: 10 }, { level: 3, spawn: { x: 0, z: 20000, altitude: 26000, heading: 0, kt: 480 }, hour: 6.3, medals: [560, 450, 390, 345], reward: 16000 }),
 ];
 defineKind('speed', { title: 'Speed Runs', list: RUNS, better: 'high', label: 'Record', textOf: (d) => textFor(d), text: (v) => String(v) });
@@ -34,7 +32,7 @@ export class SpeedRunMode extends EventMode {
     return d.spawn ? { ...base, startMode: 'custom', spawn: { x: d.spawn.x, z: d.spawn.z, altitude: d.spawn.altitude, heading: d.spawn.heading, speed: d.spawn.kt * 0.514444 } } : { ...base, startMode: 'runway' };
   }
 
-  setup() { this.clock = null; this.value = null; this.peak = 0; this.path = []; this.run = 0; this.high = false; this.flash(this.def.title, 'info', this.def.goal.trap ? 'Stay below 150 m' : this.def.goal.apogee || this.def.goal.peak ? 'Go' : 'The clock starts when you move'); }
+  setup() { this.clock = null; this.value = null; this.peak = 0; this.path = []; this.run = 0; this.high = false; this.flash(this.def.title, 'info', this.def.goal.trap ? 'Stay below 150 m' : this.def.goal.apogee ? 'Go' : 'The clock starts when you move'); }
 
   step(dt, m) {
     if (this.over || m.crashed) return; const g = this.def.goal;
@@ -43,7 +41,6 @@ export class SpeedRunMode extends EventMode {
     if (g.mach) { this.value = m.air.mach; if (m.air.mach >= g.mach) this.#done(this.clock); }
     else if (g.alt) { this.value = m.pos.y; if (m.pos.y >= g.alt) this.#done(this.clock); }
     else if (g.apogee) { this.peak = Math.max(this.peak, m.pos.y); if (this.peak > this.def.spawn.altitude + 2000 && (m.pos.y < this.peak - 1500 || (m.vel.y < -30 && this.clock > 20))) this.#done(this.peak); }
-    else if (g.peak) { this.peak = Math.max(this.peak, m.air.mach); if ((this.peak > 2.5 && m.air.mach < this.peak * 0.92) || this.clock > 420) this.#done(this.peak); }
   }
 
   play(dt, tel, m) {
@@ -66,7 +63,7 @@ export class SpeedRunMode extends EventMode {
     const m = this.runner.session.model; const g = this.def.goal; const lim = this.def.medals; const t = this.clock ?? 0; let big; let sub; let progress; let live;
     if (g.mach) { big = timeText(t); sub = `Mach ${m.air.mach.toFixed(2)} of ${g.mach}`; progress = m.air.mach / g.mach; } else if (g.alt) { big = timeText(t); sub = `${metres(m.pos.y)} of ${metres(g.alt)}`; progress = m.pos.y / g.alt; }
     else if (g.trap) { big = this.peak ? kmh(this.peak) : kmh(Math.hypot(m.vel.x, m.vel.z) * 3.6); sub = this.high ? 'Too high: get below 150 m' : `${(Math.min(this.run, g.trap) / 1000).toFixed(1)} of ${g.trap / 1000} km · ${Math.round(m.agl)} m up`; progress = this.run / g.trap; }
-    else if (g.apogee) { big = metres(this.peak || m.pos.y); sub = m.vel.y > 0 ? `Climbing at ${Math.round(m.vel.y)} m/s` : 'Coming down'; progress = this.peak / lim[3]; } else { big = machs(this.peak); sub = `Skin ${Math.round(m.special.skinT - 273)} °C · ${metres(m.pos.y)}`; progress = this.peak / lim[3]; }
+    else { big = metres(this.peak || m.pos.y); sub = m.vel.y > 0 ? `Climbing at ${Math.round(m.vel.y)} m/s` : 'Coming down'; progress = this.peak / lim[3]; }
     if (this.better === 'low') { const k = medalFor(t, lim, 'low'); live = k ? { medal: k, text: `${MEDAL_NAMES[k]} ${this.text(lim[k - 1])}` } : { medal: 0, text: `Bronze ${this.text(lim[0])}` }; } else { const k = Math.min(3, medalFor(this.peak, lim, 'high')); live = { medal: k + 1, text: `${MEDAL_NAMES[k + 1]} ${this.text(lim[k])}` }; }
     return { kicker: this.def.title, big, sub, progress: Math.min(1, progress || 0), target: live };
   }

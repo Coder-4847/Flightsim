@@ -194,12 +194,12 @@ export class EngineSound {
     const type = model.spec.engines.spec.type;
     const big = model.spec.mass.ref > 100000;
     this.voices = model.engines.map(() => {
-      if (type === 'rocket' || model.spec.engines.spec.turbine === false) return rocketVoice(audio, engineMix);
+      if (type === 'rocket') return rocketVoice(audio, engineMix);
       if (type === 'piston') return pistonVoice(audio, engineMix);
       if (type === 'turboprop') return turbopropVoice(audio, engineMix);
       return turbofanVoice(audio, engineMix, { afterburner: !!model.spec.engines.spec.afterburner, big });
     });
-    this.ram = type === 'combined' || model.special.boost ? rocketVoice(audio, engineMix) : null; // ramjet, scramjet or booster
+    this.ram = type === 'combined' ? rocketVoice(audio, engineMix) : null; // ramjet and scramjet
     // Airflow.
     this.wind = audio.noise('white');
     this.windBp = ctx.createBiquadFilter();
@@ -274,12 +274,12 @@ export class EngineSound {
       const g = e.gauges;
       const dead = model.crashed || e.failed;
       const type = model.spec.engines.spec.type;
-      const pure = type === 'rocket' || model.spec.engines.spec.turbine === false;
+      const pure = type === 'rocket';
       const level = dead ? 0 : pure ? (e.thrust > 50 ? 0.4 + 0.6 * e.spool : 0) : type === 'combined' && model.special.mode !== 'TURB' ? 0.25 : g.n1 / 100;
       this.voices[i].update(level, g.rpm, e.throttle ?? tel.throttle?.[i] ?? 0, g.afterburner ?? 0);
     });
     const sp = model.special;
-    this.ram?.update(model.crashed ? 0 : sp.boost?.burning ? 1 : model.spec.engines.spec.turbine !== false && sp.mode !== 'TURB' ? Math.max(...model.engines.map((e) => (e.thrust > 50 ? e.spool : 0))) : 0);
+    this.ram?.update(model.crashed ? 0 : sp.mode !== 'TURB' ? Math.max(...model.engines.map((e) => (e.thrust > 50 ? e.spool : 0))) : 0);
     // Passing the speed of sound.
     const sonic = tel.mach > 1; if (this.sonic === false && sonic) audio.special('boom'); this.sonic = sonic;
     // Airflow: grows with the square of airspeed, brighter with speed, noisier with flaps and gear out.

@@ -8,6 +8,7 @@ import { MAX_LEVEL, TRACKS, cleanLevels, totalLevels, upgradePrice } from './tun
 
 export const SLOT_COUNT = 3;
 export const SAVE_VERSION = 1;
+const RETIRED = { x43: 1300000 }; // aircraft taken out of the game -> credits paid back to pilots who own one
 const SLOT_KEY = (n) => `save:${n}`;
 const ACTIVE_KEY = 'activeSlot';
 
@@ -42,11 +43,12 @@ export function sanitizeSave(raw) {
   if (!isObj(raw) || !isObj(raw.stats) && raw.money == null && raw.aircraft == null) return null;
   const base = newSave(str(raw.name, 'Pilot'));
   const stats = isObj(raw.stats) ? raw.stats : {};
+  const refund = Object.entries(RETIRED).reduce((sum, [id, price]) => sum + (Array.isArray(raw.aircraft) && raw.aircraft.includes(id) ? price : 0), 0);
   const out = {
     ...base,
     created: num(raw.created, base.created, 0, 4e12),
     updated: num(raw.updated, base.updated, 0, 4e12),
-    money: Math.floor(num(raw.money, START_MONEY, 0, 1e10)),
+    money: Math.floor(num(raw.money, START_MONEY, 0, 1e10)) + refund,
     aircraft: [...new Set([...START_AIRCRAFT, ...(Array.isArray(raw.aircraft) ? raw.aircraft : []).filter((id) => AIRCRAFT_IDS.includes(id))])],
     upgrades: [...new Set((Array.isArray(raw.upgrades) ? raw.upgrades : []).filter((id) => UPGRADES.some((u) => u.id === id)))],
     liveries: {}, equipped: {}, tuning: {},

@@ -39,7 +39,6 @@ export const DECKS = {
   shuttle: { name: 'Orbiter glass cockpit', theme: P('#6d6f66', '#34352f', '#46f08c'), items: [s('ball', 190), s('entry', 190), s('rocketpage', 190)] },
   blackbird: { name: 'Mach 3 panel', theme: P('#2a2c2f', '#101113', '#ff6a3a'), items: [s('tdi', 146), d('adi', 'hsi'), d('vsi', 'temp'), s('spikes', 130), d('egt', 'egtr')] },
   x15: { name: 'Rocket research panel', theme: P('#7b8083', '#3f4345', '#ffb84a'), items: [d('altk', 'velocity'), d('adi', 'qbar'), d('aoa', 'mach'), d('chamber', 'burn'), s('entry', 180)] },
-  x43: { name: 'Ground control console', theme: P('#1c3a4a', '#0c1a22', '#46f08c'), items: [s('charts', 210), s('sequence', 150), s('energy', 200)] },
   nightfall: { name: 'Hypersonic glass deck', theme: P('#2a2420', '#0f0c0a', '#e08a4a'), items: [s('energy', 204), s('cycle', 204), s('thermal', 184)] },
   spirit: { name: 'Low-observable deck', theme: P('#33373b', '#15181a', '#46f08c'), items: [s('pfd', 160), s('nd', 160), s('stealth', 140), s('strips', 130)] },
   osprey: { name: 'Tiltrotor deck', theme: P('#4b4f49', '#22251f', '#46f08c'), items: [s('pfd', 170), s('nd', 170), s('tilt', 150), s('strips', 110)] },

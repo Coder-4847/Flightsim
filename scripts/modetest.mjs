@@ -143,6 +143,7 @@ section('aircraft upgrades (tuning)');
   ok(T.totalLevels(reloaded.tuningFor('cessna172')) === 30, 'upgrades persisted');
   const dirty = sanitizeSave({ money: 5, aircraft: ['jumbo'], tuning: { cessna172: { engine: 99, drag: 'x' }, jumbo: { gear: 3 }, kingair: { engine: 2 }, bogus: { engine: 1 } } });
   ok(dirty.tuning.cessna172.engine === 5 && !('drag' in dirty.tuning.cessna172) && dirty.tuning.jumbo.gear === 3 && !dirty.tuning.kingair && !dirty.tuning.bogus, 'sanitize repairs the tuning table (and drops unowned aircraft)');
+  { const s = sanitizeSave({ money: 5, aircraft: ['x43'] }); ok(!s.aircraft.includes('x43') && s.money === 1300005, 'a retired aircraft is paid back'); }
   ok(Object.keys(sanitizeSave({ money: 5 }).tuning).length === 0, 'old saves without a tuning table load fine');
   // A tuned aircraft really flies better (take-off roll and climb).
   const fly = (spec) => {

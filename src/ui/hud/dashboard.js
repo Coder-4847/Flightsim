@@ -210,10 +210,10 @@ export function createDashboard(hud) {
       b.addEventListener('click', () => c.feature(id));
       tip(b, text);
       ui.feats.push({ update: () => {
-        const on = id === 'ventral' ? !sp.finOn : id === 'separate' ? sp.boost && !sp.boost.attached : f.kind === 'push' ? false : sp.on[id];
+        const on = id === 'ventral' ? !sp.finOn : f.kind === 'push' ? false : sp.on[id];
         b.classList.toggle('on', !!on);
         b.classList.toggle('moving', !!on !== (sp.pos[id] > 0.98) && sp.pos[id] > 0.02 && sp.pos[id] < 0.98);
-        b.classList.toggle('call', (id === 'restart' && sp.unstart.some(Boolean)) || (id === 'separate' && !!sp.boost?.attached && sp.boost.left <= 0));
+        b.classList.toggle('call', id === 'restart' && sp.unstart.some(Boolean));
       } });
       return b;
     }));

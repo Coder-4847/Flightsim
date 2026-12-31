@@ -44,11 +44,6 @@ for (const a of AIRCRAFT.filter((x) => make(x.id, { mode: 'runway' }).special.ha
 }
 { const m = air('shuttle', 20000, 300); m.special.perform('payload', m); ok(!m.special.on.payload, 'payload doors stay shut below 40 km'); }
 { const m = air('x15', 12000, 280); const v = m.vel.length(); m.controls.throttle.fill(1); m.special.perform('rocket', m); run(m, 10); ok(m.vel.length() > v + 100, 'X-15 rocket accelerates'); }
-{
-  const m = air('x43', 12000, 300); m.special.perform('booster', m); const v = m.vel.length();
-  ok(m.special.boost.attached && m.special.boost.burning, 'booster lights'); run(m, 5); ok(m.vel.length() > v + 80, 'booster accelerates');
-  m.special.perform('separate', m); ok(m.special.boost.attached, 'no separation while burning');
-}
 { const m = air('tomcat', 5000, 350); m.special.on.sweepAuto = false; m.special.perform('sweep', m, 1); run(m, 8); ok(m.special.pos.sweep > 0.95 && !m.crashed, 'wings sweep back'); }
 console.log(fails ? `${fails} FAILED` : `all passed (${controls} controls)`);
 process.exit(fails ? 1 : 0);

@@ -179,10 +179,9 @@ class AudioBus {
     const thump = (freq, duration, gain, kind = 'brown') => this.#burst({ bus: 'fx', freq, q: 0.7, type: 'lowpass', duration, gain, kind, attack: 0.004 });
     if (e === 'flares') { thump(1800, 0.18, 0.5, 'white'); setTimeout(() => thump(1500, 0.2, 0.4, 'white'), 130); setTimeout(() => thump(1600, 0.2, 0.35, 'white'), 270); }
     else if (e === 'chute' || e === 'brs') { thump(500, 0.5, 0.8, 'white'); setTimeout(() => thump(110, 0.7, 0.9), 250); }
-    else if (e === 'separate' || e === 'ventral') { thump(2200, 0.25, 0.8, 'white'); thump(90, 0.9, 1); }
+    else if (e === 'ventral') { thump(2200, 0.25, 0.8, 'white'); thump(90, 0.9, 1); }
     else if (e === 'unstart') { thump(140, 0.4, 1); setTimeout(() => thump(120, 0.4, 0.9), 180); }
     else if (e === 'boom') { thump(75, 0.5, 1); setTimeout(() => thump(70, 0.7, 1), 130); }
-    else if (e === 'burnout') thump(300, 0.8, 0.5, 'white');
   }
 
   /** Something on the aircraft broke (a 'damage' event). */

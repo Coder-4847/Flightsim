@@ -113,7 +113,6 @@ export class AircraftView {
           case 'door': case 'drive': { let v = c[data.by ?? data.group] ?? 0; if (data.inv) v = 1 - v; if (data.lo !== undefined) v = clamp((v - data.lo) / (data.hi - data.lo), 0, 1); a = (data.open ?? data.deg ?? 0) * DEG * v + (data.by2 ? data.deg2 * DEG * (c[data.by2] ?? 0) : 0); if (data.move) o.position.set(m.rest.x + data.move[0] * v, m.rest.y + data.move[1] * v, m.rest.z + data.move[2] * v * side); break; }
           case 'prop': case 'fan': this.#turn(m, eng[Math.min(eng.length - 1, m.d.side ? (side > 0 ? eng.length - 1 - (data.engine ?? 0) : data.engine ?? 0) : data.engine ?? 0)], dt); continue;
           case 'ventral': o.visible = sp.finOn !== false && !this.gone.has(o.name); continue;
-          case 'booster': o.visible = !!sp.boost?.attached; continue;
           case 'liftfan': o.rotation.y += Math.min(1, (c.stovl ?? 0) * 2) * (0.3 + eng[0].spool) * 19 * dt; continue;
           case 'nozzle': { const e = eng[Math.min(eng.length - 1, m.d.side > 0 ? eng.length - 1 - data.engine : data.engine)]; const want = e.afterburner > 0.02 ? 0.35 + 0.65 * e.afterburner : e.spool < 0.45 ? 0.45 : 0.04; m.k = (m.k ?? 0.4) + (want - (m.k ?? 0.4)) * Math.min(1, dt * 3); for (const h of o.userData.morphs ?? []) h.morphTargetInfluences[0] = m.k; if (data.vector) { c.vec = sp.on.vector ? clamp(-surf.elevator * 0.9, -0.35, 0.35) : 0; o.rotation.z = c.vec; } continue; }
           default: continue;
@@ -135,7 +134,7 @@ export class AircraftView {
 
   #burn(model, dt, time) {
     const eng = model.engines; const type = model.spec.engines.spec.type; const sp = model.special; let hot = 0;
-    for (const f of this.flames) { const e = eng[Math.min(f.engine, eng.length - 1)]; const ram = type === 'combined' && sp.mode !== 'TURB'; const want = f.spot.when ? f.spot.when === sp.mode : true; const k = !want || model.crashed ? 0 : f.spot.booster ? (sp.boost?.attached && sp.boost.burning ? 1 : 0) : type === 'rocket' || ram ? (e.thrust > 50 && (sp.pos.cowl ?? 1) > 0.5 ? clamp(0.35 + e.spool * 0.65, 0, 1) : 0) : e.afterburner; const b = f.group.userData.base; f.group.visible = k > 0.02; f.group.scale.set((0.3 + k * 0.95) * b.x, b.y, b.z); f.group.rotation.z = f.spot.vector ? this.ch.vec ?? 0 : 0; f.tick(time, k); hot = Math.max(hot, k); }
+    for (const f of this.flames) { const e = eng[Math.min(f.engine, eng.length - 1)]; const ram = type === 'combined' && sp.mode !== 'TURB'; const want = f.spot.when ? f.spot.when === sp.mode : true; const k = !want || model.crashed ? 0 : type === 'rocket' || ram ? (e.thrust > 50 ? clamp(0.35 + e.spool * 0.65, 0, 1) : 0) : e.afterburner; const b = f.group.userData.base; f.group.visible = k > 0.02; f.group.scale.set((0.3 + k * 0.95) * b.x, b.y, b.z); f.group.rotation.z = f.spot.vector ? this.ch.vec ?? 0 : 0; f.tick(time, k); hot = Math.max(hot, k); }
     for (const e of eng) hot = Math.max(hot, e.running === false ? 0 : e.spool * 0.16); const u = this.uniforms.uBurn; u.value += (hot - u.value) * Math.min(1, dt * 1.5);
   }
 

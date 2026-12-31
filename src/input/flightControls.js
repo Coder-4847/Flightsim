@@ -35,7 +35,7 @@ export class FlightControls {
     this.watchTimer = 0;
     this.look = { x: 0, y: 0 }; // analog look (right stick orbits the chase camera)
     this.onToast = null; // (text) => void
-    this.fxQueue = []; // special-system events ('flares', 'chute', 'separate', ...) for the effects and sounds
+    this.fxQueue = []; // special-system events ('flares', 'chute', 'ventral', ...) for the effects and sounds
     input.on('press', (action) => this.#onPress(action));
     this.onFailureAction = null;
   }
@@ -131,7 +131,7 @@ export class FlightControls {
     const tel = m.telemetry;
     if (!tel.onGround) return this.#toast('Automatic take-off works from the runway');
     if (tel.groundSpeed > 40) return this.#toast('Automatic take-off: stop on the runway first');
-    if (m.spec.glider && !m.special.has.has('rocket') && !m.special.has.has('booster')) return this.#toast('This aircraft lands only: it is launched or dropped into the air');
+    if (m.spec.glider && !m.special.has.has('rocket')) return this.#toast('This aircraft lands only: it is launched or dropped into the air');
     if (!this.autopilot.takeoffReady(m)) return this.#toast('Automatic take-off: line up on a runway first');
     this.autopilot.takeoff(m, this);
   }
@@ -189,7 +189,6 @@ export class FlightControls {
       if (e === 'centreThrottle') this.setMaster(0.5);
       else if (this.fxQueue.length < 40) this.fxQueue.push(e);
       if (e === 'unstart') this.#toast('Inlet unstart: spikes and sideslip', 'warn');
-      if (e === 'burnout') this.#toast(m.special.boost ? 'Booster burnt out: separate' : 'Engine burnt out', 'warn');
     }
     ev.length = 0;
   }

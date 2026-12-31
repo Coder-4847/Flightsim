@@ -60,7 +60,7 @@ export function createFlightSetup({ settings, saves, stage, onFly, onBack, onSho
   let step = 'hangar'; // 'hangar' (3D aircraft choice) or 'options' (airport, start, time, sky, mode)
   const saved = loadJSON('flightsetup', {}) ?? {};
   const state = {
-    aircraftId: saved.aircraftId ?? 'cessna172', mapId: saved.mapId ?? 'grasslands', airportCode: saved.airportCode ?? null,
+    aircraftId: AIRCRAFT.some((a) => a.id === saved.aircraftId) ? saved.aircraftId : 'cessna172', mapId: saved.mapId ?? 'grasslands', airportCode: saved.airportCode ?? null,
     endId: saved.endId ?? null, startMode: saved.startMode ?? 'runway', hour: saved.hour ?? 12, sky: saved.sky ?? 'clear',
     quickLiveries: saved.quickLiveries ?? {},
   };
@@ -204,7 +204,7 @@ export function createFlightSetup({ settings, saves, stage, onFly, onBack, onSho
     const idx = Math.max(0, Math.min(AIRCRAFT.length - 1, i));
     const was = AIRCRAFT.find((a) => a.id === state.aircraftId); const now = AIRCRAFT[idx];
     state.aircraftId = now.id;
-    // The Shuttle, X-15 and X-43 are launched or dropped, so they begin in the air unless the pilot picks otherwise.
+    // The Shuttle and X-15 are launched or dropped, so they begin in the air unless the pilot picks otherwise.
     if (now.glider && !was?.glider && state.startMode !== 'final') { state.startMode = 'air'; paintStart(); }
     else if (!now.glider && was?.glider && state.startMode === 'air') { state.startMode = 'runway'; paintStart(); }
     persist();

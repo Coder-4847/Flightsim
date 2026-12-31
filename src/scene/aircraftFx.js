@@ -284,12 +284,12 @@ export class AircraftFx {
         _v.set(-8 - i * 2, -10 - Math.random() * 6, side * (14 + i * 3)).applyQuaternion(root.quaternion).add(model.vel);
         this.flares.push({ p: _p.set(-this.spec.geometry.length * 0.3, -0.6, side * 0.8).applyQuaternion(root.quaternion).add(root.position).clone(), v: _v.clone(), t: -i * 0.09, life: 4.2 });
       }
-    } else if (e === 'separate' || e === 'ventral') {
-      const src = this.view.parts(e === 'separate' ? 'booster' : 'ventral')[0] ?? null;
+    } else if (e === 'ventral') {
+      const src = this.view.parts('ventral')[0] ?? null;
       if (!src) return; src.updateWorldMatrix(true, true); const mesh = src.clone(true); src.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.visible = true; mesh.traverse((o) => { if (o.isSprite) o.visible = false; });
       this.group.add(mesh);
-      this.drops.push({ mesh, v: model.vel.clone().add(_v.set(e === 'separate' ? -14 : -4, e === 'separate' ? -2 : -6, 0).applyQuaternion(root.quaternion)), w: new THREE.Vector3(0.1, 0.05, e === 'separate' ? 0.25 : 1.4), t: 0 });
-      for (let i = 0; i < 10; i++) this.puffs.add(_p.set(e === 'separate' ? -2.6 : -5, e === 'separate' ? 0 : -1, (Math.random() - 0.5) * 1.5).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.7), 1.2, 0.8, 5, 1, 1, 1, 0.5);
+      this.drops.push({ mesh, v: model.vel.clone().add(_v.set(-4, -6, 0).applyQuaternion(root.quaternion)), w: new THREE.Vector3(0.1, 0.05, 1.4), t: 0 });
+      for (let i = 0; i < 10; i++) this.puffs.add(_p.set(-5, -1, (Math.random() - 0.5) * 1.5).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.7), 1.2, 0.8, 5, 1, 1, 1, 0.5);
     } else if (e === 'unstart') {
       for (let i = 0; i < 6; i++) this.puffs.add(_p.copy(this.exits[0]).applyQuaternion(root.quaternion).add(root.position), _v.copy(model.vel).multiplyScalar(0.8), 0.35, 1.2, 5, 1, 0.55, 0.2, 0.9, 1);
     }
@@ -334,10 +334,10 @@ export class AircraftFx {
     const smoke = sp.on.smoke && !crashed;
     if (smoke) this.#trail('smoke', this.exits[0], gap(7), (p, age) => puffs.add(p, Z, 11, 0.9, 7, 0.98, 0.98, 1, 0.4, 0, age)); else this.#stop('smoke');
     this.#ribbon(4, this.exits[0], smoke ? 0.85 : 0, 12, 0.5, 3.4, V);
-    const rocket = !crashed && (sp.boost?.burning ? 1 : spec.engines.spec.type === 'rocket' && model.engines.some((e) => e.thrust > 1) ? 0.55 : 0);
-    this.#ribbon(5, _v.set(sp.boost?.attached ? -15 : -spec.geometry.length * 0.7, 0, 0), rocket ? 0.9 * smooth(0.0005, 0.02, air.sigma) : 0, 22, 1.6 * (rocket || 1), 11, V);
+    const rocket = !crashed && (spec.engines.spec.type === 'rocket' && model.engines.some((e) => e.thrust > 1) ? 0.55 : 0);
+    this.#ribbon(5, _v.set(-spec.geometry.length * 0.7, 0, 0), rocket ? 0.9 * smooth(0.0005, 0.02, air.sigma) : 0, 22, 1.6 * (rocket || 1), 11, V);
     if (rocket) {
-      const far = _p.set(sp.boost?.attached ? -14 : -spec.geometry.length * 0.62, 0, 0).clone(); const thick = smooth(0.0005, 0.02, air.sigma);
+      const far = _p.set(-spec.geometry.length * 0.62, 0, 0).clone(); const thick = smooth(0.0005, 0.02, air.sigma);
       this.#trail('rocket', far, gap(9), (p, age) => { puffs.add(p, Z, 15, 2.2 * rocket + 0.6, 20 * rocket + 2, 1, 0.99, 0.97, 0.35 * thick, 0, age); });
       this.#trail('fire', far, gap(4), (p, age) => puffs.add(p, Z, Math.max(0.12, dt * 1.8), 2.4 * rocket, 4 * rocket, 1, 0.62, 0.25, 0.8, 1, age));
     } else { this.#stop('rocket'); this.#stop('fire'); }

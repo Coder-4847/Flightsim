@@ -76,7 +76,7 @@ const pct = (a, b) => (a && b ? `${(b / a * 100 - 100 >= 0 ? '+' : '')}${f(b / a
 let bad = 0;
 for (const base of AIRCRAFT) {
   if (only && base.id !== only) continue;
-  if (base.glider) { console.log(`${base.id.padEnd(13)} rocket or booster aircraft: no level cruise to compare`); continue; }
+  if (base.glider) { console.log(`${base.id.padEnd(13)} rocket aircraft: no level cruise to compare`); continue; }
   const up = specWithTuning(base, maxed);
   const a = { to: takeoff(base), ts: topSpeed(base), rr: rollRate(base), br: braking(base) };
   const b = { to: takeoff(up), ts: topSpeed(specWithTuning(base, { ...maxed, handling: 0 })), rr: rollRate(up), br: braking(up) };

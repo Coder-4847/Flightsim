@@ -163,7 +163,7 @@ export class FlightModel {
   }
 
   get mass() {
-    return this.spec.mass.empty + this.spec.mass.payload + this.fuel + this.special.mass;
+    return this.spec.mass.empty + this.spec.mass.payload + this.fuel;
   }
 
   // ---- placement --------------------------------------------------------------
@@ -437,7 +437,7 @@ export class FlightModel {
     else if (!sys.gearLocked) this.gear.setLever(c.gearDown);
 
     // Engines.
-    const env = { sigma: air.sigma, mach: air.mach, tas: air.tas };
+    const env = { sigma: air.sigma, mach: air.mach, tas: air.tas, protect: this.assist !== 'off' && !this.gear.weightOnWheels };
     let thrustTotal = 0;
     let fuelFlow = 0;
     const hover = sp.hoverThrottle(this, this.liftPeak ?? 1);

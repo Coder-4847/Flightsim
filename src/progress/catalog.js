@@ -42,7 +42,6 @@ export const ECONOMY = {
   concorde: { price: 1500000, role: 'pax', pax: 100, rate: 170, paxRate: 2.0, landing: 9400, repair: 6500 },
   spirit: { price: 1700000, role: 'none', rate: 290, landing: 9000, repair: 7000 },
   blackbird: { price: 1900000, role: 'none', rate: 310, landing: 9600, repair: 7200 },
-  x43: { price: 1300000, role: 'none', rate: 260, landing: 8200, repair: 5200 },
   x15: { price: 1600000, role: 'none', rate: 280, landing: 9000, repair: 6200 },
   shuttle: { price: 2500000, role: 'none', rate: 340, landing: 12500, repair: 9000 },
   nightfall: { price: 3000000, role: 'none', rate: 360, landing: 12000, repair: 9500 },

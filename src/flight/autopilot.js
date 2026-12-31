@@ -148,7 +148,6 @@ export class Autopilot {
     c.flapsStage = model.spec.flaps.takeoffStage ?? 0;
     model.special.on.reverse = model.special.on.beta = false;
     if (model.special.has.has('rocket') && !model.special.on.rocket) model.special.perform('rocket', model);
-    if (model.special.has.has('booster')) model.special.perform('booster', model);
     if (model.special.has.has('autoNacelle')) { model.special.on.autoNacelle = true; model.special.on.hover = false; }
     controls.setMaster(1);
     this.#note('Automatic take-off: hands off the stick', 'info');
@@ -420,7 +419,7 @@ export class Autopilot {
     // Never climb into a stall: ease off when the airspeed is within 25% of the clean stall speed.
     const vsClean = spec.flaps.stages[0].vs;
     if (this.phase === 'FLARE') vsT = -(Math.max(0, model.agl - model.gear.height) / (this.flareTau ?? 3.6) + 0.45) * 196.85;
-    else if (this.vert !== 'TO' && this.vert !== 'LVL' && !this.gliding && model.engines.every((e) => e.thrust <= 1 || !e.running) && !(model.special.boost?.burning)) vsT = Math.min(vsT, this.#glideVs(spec.glider?.speed ?? spec.speeds.vy ?? vsClean * 1.5, tel, step));
+    else if (this.vert !== 'TO' && this.vert !== 'LVL' && !this.gliding && model.engines.every((e) => e.thrust <= 1 || !e.running)) vsT = Math.min(vsT, this.#glideVs(spec.glider?.speed ?? spec.speeds.vy ?? vsClean * 1.5, tel, step));
     if (this.vert !== 'TO' && this.phase !== 'FLARE' && vsT > 0 && tel.iasTrue < vsClean * 1.25) vsT = Math.min(vsT, Math.max(0, (tel.iasTrue - vsClean * 1.1) * 40));
     this.vsT = vsT;
     this.#inner(prof, tel, dt);

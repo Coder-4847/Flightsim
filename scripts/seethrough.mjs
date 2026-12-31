@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? '/opt/node-tools/node_modules/playwright/index.mjs');
-const LENGTH = { cessna172: 8.3, caravan: 11.5, kingair: 13.3, citation: 15.5, turboprop72: 27.2, trainer: 12.1, fighter: 15, hornet: 17.1, heavyfighter: 21.9, regional: 31.7, narrowbody: 37.6, bizjet: 30.4, jumbo: 70.7, widebody: 73.9, concorde: 61.7, tomcat: 19.1, raptor: 18.9, lightning: 15.6, osprey: 17.5, spirit: 21, blackbird: 32.7, x15: 15.5, x43: 3.7, shuttle: 37.2, nightfall: 30 };
+const LENGTH = { cessna172: 8.3, caravan: 11.5, kingair: 13.3, citation: 15.5, turboprop72: 27.2, trainer: 12.1, fighter: 15, hornet: 17.1, heavyfighter: 21.9, regional: 31.7, narrowbody: 37.6, bizjet: 30.4, jumbo: 70.7, widebody: 73.9, concorde: 61.7, tomcat: 19.1, raptor: 18.9, lightning: 15.6, osprey: 17.5, spirit: 21, blackbird: 32.7, x15: 15.5, shuttle: 37.2, nightfall: 30 };
 const [idArg = 'all', distArg, outArg] = process.argv.slice(2);
 const out = outArg ?? path.join(process.env.TMPDIR ?? '/tmp', 'seethrough');
 fs.mkdirSync(out, { recursive: true });

@@ -55,7 +55,7 @@ export class Feel {
     this.ground = wheels ? clamp(gs / 55, 0, 1.2) * (0.2 + 0.8 * soft) + (m.controls.brakeLeft + m.controls.brakeRight > 1 && gs > 4 ? 0.08 : 0) : 0;
     let burn = 0;
     for (const e of m.engines) burn = Math.max(burn, e.afterburner ?? 0);
-    if (sp.boost?.burning || (sp.on.rocket && m.engines.some((e) => e.thrust > 100))) burn = 1;
+    if (sp.on.rocket && m.engines.some((e) => e.thrust > 100)) burn = 1;
     this.engine = burn * clamp(1 - air.mach / 6, 0.25, 1);
     this.cushion = wheels ? 0 : clamp(1 - (m.agl - m.gear.height) / (spec.wing.span * 0.5), 0, 1) * clamp(v / spec.speeds.vapp, 0, 1);
     this.buffet = clamp(this.stall + this.mach + this.config * 0.6, 0, 1);

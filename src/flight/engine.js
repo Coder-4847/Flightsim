@@ -62,10 +62,10 @@ export class Engine {
     const mode = env.mode ?? (M < 2.6 ? 'TURB' : M < 5.4 ? 'RAM' : 'SCRAM');
     if (mode === 'TURB') {
       const ab = 1 + this.afterburnerAmount * (s.thrust / s.thrustDry - 1);
-      return s.turbine === false ? 0 : s.thrustDry * spool ** 2.5 * ab * env.sigma ** 0.7 * (1 + 0.45 * M) * (1 - smoothstep(2.7, 3.6, M));
+      return s.thrustDry * spool ** 2.5 * ab * env.sigma ** 0.7 * (1 + 0.45 * M) * (1 - smoothstep(2.7, 3.6, M));
     }
     const window = mode === 'RAM' ? smoothstep(1.3, 2.6, M) * (1 - smoothstep(5.6, 7, M)) : smoothstep(4.2, 5.4, M) * (1 - smoothstep(10.4, 13, M));
-    return s.capture * Math.min(q, 90000) * window * power * (env.cowl ?? 1);
+    return s.capture * Math.min(q, 90000) * window * power;
   }
 
   /** The mixture that gives best power at this air density (thin air needs a leaner mixture). */

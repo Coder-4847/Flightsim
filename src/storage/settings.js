@@ -85,7 +85,7 @@ gfx_density: { section: 'World detail', label: 'Tree density', type: 'options', 
   gfx_brightness: { section: 'Picture', label: 'Brightness', type: 'range', min: 0.6, max: 1.6, step: 0.05, default: 1, format: (v) => `${Math.round(v * 100)}%` },
   gfx_sharpen: { section: 'Picture', label: 'Sharpening', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35, format: (v) => `${Math.round(v * 100)}%`, post: true },
   hudStyle: {
-    section: 'Display', label: 'HUD style', type: 'options', options: [['slim', 'Slim'], ['dashboard', 'Full dashboard']], default: 'slim',
+    section: 'Display', label: 'HUD style', type: 'options', options: [['slim', 'Slim'], ['dashboard', 'Full dashboard']], default: 'dashboard',
     hint: 'Slim draws speed, height and heading over the picture. Full dashboard is the instrument panel of the aircraft with its levers and switches. F10 switches between them in flight.',
   },
   hud_marker: { section: 'Display', label: 'Objective marker', type: 'bool', default: true, hint: 'Shows where the next gate, waypoint or destination is, with an arrow when it is out of view.' },
@@ -248,6 +248,7 @@ export class Settings extends Emitter {
     super();
     const saved = loadJSON(STORAGE_KEY);
     const stored = saved && saved.version === VERSION ? saved.values ?? {} : {};
+    if (!saved?.dashboards) delete stored.hudStyle; // saved before the dashboard became the standard view: show it once
     for (const [key, spec] of Object.entries(SETTINGS_SCHEMA)) {
       this.#values[key] = sanitize(spec, key in stored ? stored[key] : spec.default);
     }
@@ -272,6 +273,6 @@ export class Settings extends Emitter {
   }
 
   #persist() {
-    saveJSON(STORAGE_KEY, { version: VERSION, values: this.#values });
+    saveJSON(STORAGE_KEY, { version: VERSION, dashboards: true, values: this.#values });
   }
 }

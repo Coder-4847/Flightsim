@@ -1,12 +1,12 @@
 import { COLORS } from '../../aircraft/panels/instruments.js';
 import { deckOf, paintDisplay } from '../../aircraft/panels/decks.js';
-import { FEATURES } from '../../flight/special.js';
 import { h } from '../dom.js';
+import { createConsole } from './console.js';
 import { tip } from './panels.js';
 
 // The dashboard: a realistic instrument panel along the bottom of the screen in every camera view. Every aircraft
 // has its own deck of instruments and colours (aircraft/panels/decks.js). The strip above it holds the
-// autopilot and the aircraft's own systems (flight/special.js). On the right is the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
+// autopilot and the warning lamps; below it is the console with the aircraft's own systems (console.js). On the right is the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
 // propeller, flap lever, gear lever and trim wheel; on the left the switches. Everything is
 // operable with the mouse and mirrors the real controls, so keys, controller and mouse all
 // move the same levers.
@@ -83,16 +83,15 @@ function screen(w, hh) {
 
 export function createDashboard(hud) {
   const annunciators = h('div.d-annun');
-  const plate = h('span.d-plate');
   const apStrip = h('div.d-ap', { role: 'group', 'aria-label': 'Autopilot' });
-  const features = h('div.d-feat', { role: 'group', 'aria-label': 'Aircraft systems' });
+  const systems = createConsole(hud); // the aircraft's own switches and levers
   const switches = h('div.d-switches');
   const instruments = h('div.d-instruments');
   const quadrant = h('div.d-quadrant');
   const tab = h('button.d-tab', { type: 'button', 'aria-label': 'Switch to the slim HUD', onclick: () => switchStyle() }, '▾');
   const el = h('section.dash', { 'aria-label': 'Instrument panel', hidden: true },
-    h('i.d-screw.tl'), h('i.d-screw.tr'), tab, annunciators, plate,
-    h('div.d-top', apStrip, features),
+    h('i.d-screw.tl'), h('i.d-screw.tr'), tab,
+    h('div.d-top', apStrip, annunciators), systems.el,
     h('div.d-body', h('div.d-bay.left', switches), h('div.d-bay.mid', instruments), h('div.d-bay.right', quadrant)));
   tip(tab, 'Switch to the slim HUD (F10)');
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -106,7 +105,7 @@ export function createDashboard(hud) {
   /** Between the slim HUD and this panel. */
   const switchStyle = () => hud.settings.set('hudStyle', hud.settings.get('hudStyle') === 'dashboard' ? 'slim' : 'dashboard');
 
-  let built = null;
+  let built = null; let model = null;
   let ui = null; // handles to the live widgets
 
   const ANN = [
@@ -122,6 +121,7 @@ export function createDashboard(hud) {
     ['ELEC', 'amber', (t) => !t.powered || t.failures.some((f) => f.id === 'elec')],
     ['PITOT', 'amber', (t) => t.failures.some((f) => f.id === 'pitot')],
     ['PARK BRK', 'amber', (t) => t.parkingBrake],
+    ['SPD LIMIT', 'amber', (t, m) => m.special.limited],
   ];
 
   // ---- autopilot strip (the mode panel under a real glareshield) ----
@@ -179,51 +179,11 @@ export function createDashboard(hud) {
     apMode.classList.toggle('live', a.on);
   }
 
-  // ---- the aircraft's own systems ----
-  function buildFeatures(m, c) {
-    const sp = m.special;
-    const keys = c.featureKeys(m);
-    features.replaceChildren(...sp.ids.map((id) => {
-      const f = FEATURES[id];
-      const n = keys.indexOf(id);
-      const text = `${f.tip}${n >= 0 ? ` (key ${n + 2})` : ''}`;
-      const cap = n >= 0 ? h('i.d-keycap', String(n + 2)) : null;
-      if (f.kind === 'lever') {
-        const input = h('input', { type: 'range', min: 0, max: 100, value: 0, 'aria-label': f.label, tabIndex: -1 });
-        const out = h('b', f.show(0));
-        input.addEventListener('input', () => { c.feature(id, Number(input.value) / 100); });
-        input.addEventListener('pointerup', () => input.blur());
-        const box = h('div.d-f.lever', h('span', f.label), input, out);
-        tip(box, text);
-        ui.feats.push({ update: () => { out.textContent = f.show(sp.pos[id]); if (document.activeElement !== input) input.value = String(Math.round(sp.val[id] * 100)); } });
-        return box;
-      }
-      if (f.kind === 'select') {
-        const opts = f.options.map(([name], i) => { const b = h('button', { type: 'button' }, name); b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('click', () => c.feature(id, i)); return b; });
-        const box = h('div.d-f.select', h('span', f.label), h('div', opts), cap);
-        tip(box, text);
-        ui.feats.push({ update: () => opts.forEach((b, i) => b.classList.toggle('on', sp.sel[id] === i)) });
-        return box;
-      }
-      const b = h(`button.d-f${f.guard ? '.guard' : ''}`, { type: 'button', dataset: { tone: f.tone } }, h('i.d-f-lamp'), h('span', f.label), cap);
-      b.addEventListener('pointerdown', (e) => e.preventDefault());
-      b.addEventListener('click', () => c.feature(id));
-      tip(b, text);
-      ui.feats.push({ update: () => {
-        const on = id === 'ventral' ? !sp.finOn : f.kind === 'push' ? false : sp.on[id];
-        b.classList.toggle('on', !!on);
-        b.classList.toggle('moving', !!on !== (sp.pos[id] > 0.98) && sp.pos[id] > 0.02 && sp.pos[id] < 0.98);
-        b.classList.toggle('call', id === 'restart' && sp.unstart.some(Boolean));
-      } });
-      return b;
-    }));
-    features.hidden = !sp.ids.length;
-  }
-
   function build() {
     const m = hud.model;
     if (!m) return;
     const sys = hud.systems;
+    if (model !== m) { model = m; built = null; } // a restart makes a new model: rewire the controls to it
     const key = `${m.spec.id}:${sys.perEngine}:${sys.fuel}:${sys.manualFlaps}:${sys.manualGear}`;
     if (built === key) return;
     built = key;
@@ -231,7 +191,7 @@ export function createDashboard(hud) {
     const c = hud.controls;
     const engineType = spec.engines.spec.type;
     const nEng = m.engines.length;
-    ui = { levers: [], items: [], switches: {}, ann: [], feats: [] };
+    ui = { levers: [], items: [], switches: {}, ann: [] };
 
     // ---- annunciators ----
     annunciators.replaceChildren(...ANN.map(([text, tone, test]) => {
@@ -244,7 +204,6 @@ export function createDashboard(hud) {
     const deck = ui.deck = deckOf(spec);
     el.dataset.deck = spec.id;
     for (const [k, v] of Object.entries({ '--dk-paint': deck.theme.paint, '--dk-dark': deck.theme.dark, '--dk-trim': deck.theme.trim })) el.style.setProperty(k, v);
-    plate.textContent = `${spec.name} · ${deck.name}`;
     instruments.replaceChildren(...deck.items.map((it) => {
       if (it.s) {
         const x = screen(it.w, 184);
@@ -254,7 +213,7 @@ export function createDashboard(hud) {
       const size = it.d.length > 1 ? 90 : 124;
       return h('div.d-col', it.d.map((id) => { const x = dial(size); ui.items.push({ ...x, w: x.size, h: x.size, id }); return x.canvas; }));
     }));
-    buildFeatures(m, c);
+    systems.build(m, deck.name);
 
     // ---- switches (left) ----
     switches.replaceChildren();
@@ -378,7 +337,7 @@ export function createDashboard(hud) {
       if (s.glass && !t.powered) { s.ctx.fillStyle = 'rgba(4,7,10,0.93)'; s.ctx.fillRect(0, 0, s.w, s.h); s.ctx.fillStyle = COLORS.amber; s.ctx.font = 'bold 30px Arial'; s.ctx.textAlign = 'center'; s.ctx.fillText('NO POWER', s.w / 2, s.h / 2); }
     });
     refreshAp();
-    if (flash % 4 === 0) for (const f of ui.feats) f.update();
+    if (flash % 4 === 0) systems.update(m);
     ui.ann.forEach(({ lamp, test }) => {
       const on = !!test(t, m);
       lamp.classList.toggle('lit', on);

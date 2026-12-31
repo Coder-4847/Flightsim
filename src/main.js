@@ -1,6 +1,7 @@
 import './style.css';
 import './theme.css';
 import './screens.css';
+import './console.css';
 import { GameLoop } from './core/loop.js';
 import { GameState, StateMachine } from './core/stateMachine.js';
 import { watchModes } from './game/modes.js';

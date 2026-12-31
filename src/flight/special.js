@@ -125,6 +125,10 @@ export class SpecialSystems {
     if (f.kind === 'select') {
       const n = f.options.length;
       this.sel[id] = value != null ? clamp(Math.round(value), 0, n - 1) : (this.sel[id] + 1) % n;
+      if (id === 'cycle') {
+        const [from, to] = [[0, 99], [0, 3.2], [1.6, 6.6], [4.5, 99]][this.sel.cycle];
+        if (this.sel.cycle && (air.mach < from || air.mach > to)) return say(`${f.options[this.sel.cycle][0]} selected: little or no thrust ${air.mach < from ? `below Mach ${from}` : `above Mach ${to}`}. AUTO picks the right one`);
+      }
       return say(`${f.label} ${f.options[this.sel[id]][0]}`);
     }
     // Buttons and switches that can refuse.

@@ -1,5 +1,6 @@
 import { h } from '../dom.js';
 import { FEATURES } from '../../flight/special.js';
+import { nextStep } from '../../flight/procedures.js';
 
 // The slim HUD, drawn straight over the picture: a heading tape at the top, speed on the left, height on the right and a
 // small cluster at the bottom for power, flaps, gear and the switches of the aircraft's own systems. The full instrument
@@ -18,9 +19,9 @@ export function createSlimHud(hud) {
   const cell = (label, value, extra) => h('div.sl-cell', h('span', label), h('div.sl-val', value, extra));
   const thrCell = h('div.sl-cell.wide', h('span', 'Power'), h('div.sl-val', thr), thrBar); const flapCell = cell('Flaps', flap); const gearCell = cell('Gear', gear, gearDots); const fuelCell = cell('Fuel', fuel);
   const cluster = h('div.sl-cluster', h('div.sl-cells', thrCell, flapCell, gearCell, fuelCell));
-  const bottom = h('div.sl-bottom', chips, feats, cluster); const el = h('div.slim-hud', { hidden: true }, canvas, bottom);
+  const guide = h('div.sl-guide'); const bottom = h('div.sl-bottom', guide, chips, feats, cluster); const el = h('div.slim-hud', { hidden: true }, canvas, bottom);
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => hud.root?.style.setProperty('--slim-h', `${bottom.offsetHeight}px`)).observe(bottom);
-  let size = { w: 0, h: 0, s: 1, r: 1 }; let built = null; let list = []; let blink = 0;
+  let size = { w: 0, h: 0, s: 1, r: 1 }; let built = null; let list = []; let blink = 0; let want = null;
 
   function resize() {
     const s = Number(hud.root.style.getPropertyValue('--hud-scale')) || 1; const r = Math.min(window.devicePixelRatio || 1, 2); const w = window.innerWidth; const ht = window.innerHeight;
@@ -86,7 +87,7 @@ export function createSlimHud(hud) {
       list.push(() => {
         const on = f.kind === 'lever' ? sp.pos[id] > 0.02 : f.kind === 'select' ? sp.sel[id] > 0 : id === 'ventral' ? !sp.finOn : f.kind === 'push' ? false : sp.on[id];
         const s = f.kind === 'lever' ? f.show(sp.pos[id]) : f.kind === 'select' ? f.options[sp.sel[id]]?.[0] ?? '' : ''; if (val.textContent !== s) val.textContent = s; b.classList.toggle('on', !!on);
-        b.classList.toggle('call', id === 'restart' && sp.unstart.some(Boolean));
+        b.classList.toggle('call', want === id || (id === 'restart' && sp.unstart.some(Boolean)));
       });
       return b;
     })); feats.hidden = !sp.ids.length;
@@ -103,7 +104,7 @@ export function createSlimHud(hud) {
     if (ap?.on) out.push([`AP ${ap.status}`, 'good']); else if (ap?.at) out.push(['Autothrottle', 'good']); if (c.speedbrake) out.push([m.spec.speedbrakeName ?? 'Speedbrake', 'warn']); if (c.parkingBrake) out.push(['Parking brake', 'warn']); else if (t.onGround && (c.brakeLeft > 0.05 || c.brakeRight > 0.05)) out.push(['Brakes', 'info']);
     if (Math.abs(c.trim) > 0.04) out.push([`Trim ${c.trim > 0 ? 'up' : 'down'} ${Math.abs(c.trim * 100).toFixed(0)}`, 'dim']); if (ts > 1) out.push([`Time ×${ts}`, 'info']); if (hud.controls?.selected != null) out.push([`Engine ${hud.controls.selected + 1} selected`, 'info']); if (hud.settings.get('flightAssist') === 'off') out.push(['Assist off', 'dim']);
     const sig = JSON.stringify(out); if (chips.dataset.sig !== sig) { chips.dataset.sig = sig; chips.replaceChildren(...out.map(([s, tone]) => h('span.sl-chip', { dataset: { tone } }, s))); }
-    if (blink % 4 === 0) for (const f of list) f();
+    if (blink % 4 === 0) { const next = m.special.ids.length ? nextStep(m) : null; want = next?.id ?? null; const s = next?.text ?? ''; if (guide.textContent !== s) guide.textContent = s; guide.hidden = !s; for (const f of list) f(); }
   }
 
   return { el, update, frame: () => { const m = hud.model; if (el.hidden || !m) return; const t = m.telemetry; t.wpt = hud.waypoint; draw(t, m); }, rebuild: () => { built = null; } };

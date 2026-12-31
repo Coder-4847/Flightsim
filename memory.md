@@ -5,6 +5,14 @@ Flight Sim is a browser 3D flight simulator: Three.js 0.186 + Vite 8, plain Java
 
 **X-43A removed (2026-12-31, user request):** aircraft `x43`, its model, its speed run `s7` and everything only it used (booster, separation, inlet cowl, control-room displays) are gone. Saves that own it get its price back (`RETIRED` in `progress/saves.js`). Do not re-add it. Older notes below may still count 25 aircraft.
 
+**Consoles and protection round (2026-12-31, version 1.7.0):**
+- `aircraft/panels/consoles.js` lays out one systems console per aircraft (skin, groups, hardware type, label); `ui/hud/console.js` builds the widgets; styles in `src/console.css`. A new feature id must be added there too (`guidetest.mjs` checks).
+- `flight/procedures.js` `nextStep(model)` is the NEXT line: what to do now and which control to light up. Dashboard and slim HUD both show it.
+- The full dashboard is the default HUD again; saved settings are switched to it once (`dashboards` flag in `storage/settings.js`). F10 goes to the slim HUD.
+- Nightfall ("Darkstar" to the user): Vne 850 kt (was 650, which broke it up at Mach 1.15), thrust 140/205 kN. Runway to Mach 10 in about 9 minutes.
+- Speed protection in `special.js engineEnv` (assist not off, airborne, not rockets or pistons): power fades from 94% of Vne and 97% of Mmo; SPD LIMIT lamp. Load limiter for conventional controls and roll feed-forward for fly-by-wire in `fcs.js`.
+- New check: `node scripts/guidetest.mjs`.
+
 ## Five-phase upgrade plan (agreed with the user 2026-12-30)
 Rules: after EVERY phase commit, push, fast-forward `ccr-1a1faa50-o7g7vk` (the user approved this; it feeds the live link), confirm the live build stamp, then STOP and wait for the user.
 1. **Graphics engine and graphics settings: DONE** (see next section).

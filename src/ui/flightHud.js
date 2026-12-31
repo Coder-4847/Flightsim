@@ -4,6 +4,8 @@ import { evaluate as evaluateWarnings } from '../game/warnings.js';
 import { h } from './dom.js';
 import { createChecklistPanel } from './hud/checklistPanel.js';
 import { createControlsPanel } from './hud/controlsPanel.js';
+import { createChallengeHud } from './hud/challengeHud.js';
+import { createSlimHud } from './hud/slimHud.js';
 import { createDashboard } from './hud/dashboard.js';
 import { createEnginePanel } from './hud/enginePanel.js';
 import { createMissionPanel } from './hud/missionPanel.js';
@@ -26,7 +28,7 @@ import { createSystemsPanel } from './hud/systemsPanel.js';
 const fmt = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : '--');
 const HOLD_SECONDS = 2.5;
 
-export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, settings, input }) {
+export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, settings, input, runner, bindings }) {
   const cell = (label, unit = '') => {
     const value = h('span.v', '--');
     const el = h('div.cell', h('span.l', label), value, unit && h('span.u', unit));
@@ -75,7 +77,9 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     panels: new PanelManager(panelRoot),
     audio,
     settings,
-    session: null,
+    session: null, runner, waypoint: null, objectiveData: null,
+    /** Where the pilot is meant to go: the mission's target, else the active waypoint. */
+    objective() { const o = this.objectiveData; if (o) return o; const w = this.waypoint; const m = this.model; return w && m ? { x: w.x, z: w.z, y: m.world.groundHeight(w.x, w.z) + 80, label: w.name, kind: 'point' } : null; },
     guide: null,
     modeInfo: null, // () => info for the mission panel, or null outside the game modes
     perks: null, // Set of owned upgrade ids in the save-based modes, or null when everything is available
@@ -104,6 +108,8 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
   el.append(padMenu.el);
   const dashboard = createDashboard(hud);
   el.append(dashboard.el);
+  const slim = createSlimHud(hud); const challenge = createChallengeHud(hud, bindings);
+  el.prepend(slim.el); el.append(challenge.el);
   const touch = createTouchControls(hud, input, settings);
   el.append(touch.el);
 
@@ -170,7 +176,12 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     landing.show(report, !!hud.session?.replay?.enabled);
   };
 
+  el.flash = (f) => challenge.flash(f);
+  /** Drawn with every picture: the tapes and the marker. */
+  el.frame = () => { slim.frame(); if (hud.session) challenge.frame(hud.session.flightScene.camera); };
+
   el.showHint = (text) => {
+    if (settings.get('hud_hints') === false) return;
     hint.textContent = text;
     hint.classList.add('show');
     clearTimeout(hintTimer);
@@ -200,7 +211,8 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     crashMenu.textContent = mode ? 'Back to menu' : 'Main menu';
     missionPanel.reset();
     el.refreshSystems();
-    if (mode) hud.panels.get('mission').open();
+    challenge.reset(); el.classList.toggle('in-event', !!mode?.event);
+    if (mode && !mode.event && (settings.get('hudStyle') === 'dashboard' || window.innerWidth >= 1500)) hud.panels.get('mission').open();
     else hud.panels.get('mission').close();
   };
 
@@ -212,7 +224,7 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     checklist.reset();
     engines.rebuild();
     systemsPanel.rebuild();
-    dashboard.rebuild();
+    dashboard.rebuild(); slim.rebuild();
     activeWarnings.clear();
     audio.stall(false);
     landing.close();
@@ -223,7 +235,7 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     if (!localStorage.getItem('hudpanels')) {
       const sim = settings.get('preset') !== 'arcade';
       // Small windows get fewer panels so nothing sits on top of anything else.
-      const dash = settings.get('dashboard') !== false; // the dashboard already has the instruments and levers
+      const dash = settings.get('hudStyle') === 'dashboard'; // the dashboard already has the instruments and levers
       const open = sim ? (window.innerWidth >= 1250 && !dash ? ['pfd', 'engines', 'radio'] : ['radio']) : [];
       for (const id of open) hud.panels.get(id).open();
     }
@@ -262,8 +274,8 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
   el.handleAction = (action) => {
     if (action === 'radio_menu' && !hud.systems.atc) return el.showToast('ATC is off (turn it on in Settings or the setup screen)');
     if (action === 'checklist_toggle' && !hud.systems.checklists) return el.showToast('Checklists are off (turn them on in Settings or the setup screen)');
-    if (action === 'panel_mission' && !hud.modeInfo) return el.showToast('Missions are part of Free Flight, Career, Emergency and VIP modes');
-    if (action === 'dashboard_toggle') return dashboard.toggleCollapsed();
+    if (action === 'panel_mission' && !hud.modeInfo) return el.showToast('There is no mission in a Quick Flight');
+    if (action === 'dashboard_toggle') return dashboard.toggle();
     if (action === 'map_toggle') return hud.openMap?.();
     if (action === 'hud_toggle') hud.toggleHud();
     else if (action === 'hud_menu') padMenu.toggle();
@@ -324,13 +336,14 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
     const scale = ctl?.time.scale ?? 1;
     timeText.textContent = [ap?.on ? `AP ${ap.status}` : '', `TIME ×${scale}`].filter(Boolean).join('   ');
     timeChip.classList.toggle('fast', scale > 1);
-    const showDash = settings.get('dashboard') !== false && !touch.active && !hud.panels.hidden;
+    const shown = !touch.active && !hud.panels.hidden; const showDash = shown && settings.get('hudStyle') === 'dashboard'; const showSlim = shown && !showDash;
     touch.update();
-    el.classList.toggle('has-dash', showDash);
+    el.classList.toggle('has-dash', showDash); el.classList.toggle('slim-on', showSlim);
     if (!model) return;
     t.route = hud.controls?.waypoints.list ?? null;
     t.wpt = hud.controls?.waypoints.to(model) ?? null; // the compass dials mark the active waypoint
-    dashboard.update(t, showDash);
+    hud.waypoint = t.wpt;
+    dashboard.update(t, showDash); slim.update(t, showSlim); challenge.update();
     refreshWarnings(t, model, now);
 
     // Navigation data shared by the map and the approach guide.

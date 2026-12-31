@@ -116,7 +116,12 @@ vec3 atmoApply(vec3 col, float dist, vec3 dir, float y0, float y1) {
   float meanD = abs(dy) < 2.0 ? a0 : (a0 - a1) * H / dy;
   float tau = uAtmoFog.x * dist * max(meanD, 0.0);
   float f = 1.0 - exp(-tau);
-  vec3 haze = atmoSky(normalize(vec3(dir.x, max(dir.y, 0.035), dir.z)));
+  vec3 hd = normalize(vec3(dir.x, max(dir.y, 0.035), dir.z));
+#ifdef ATMO_ANALYTIC
+  vec3 haze = atmoSky(hd);
+#else
+  vec3 haze = textureLod(uSkyLut, skyUv(hd), mix(4.5, 1.0, f * f)).rgb; // near haze takes the broad glow only, or the photo's detail shows as upright streaks
+#endif
   return mix(col, haze, f);
 }
 `;

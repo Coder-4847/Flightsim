@@ -17,6 +17,29 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const runwayNumber = (heading) => pad2(Math.round(((heading % 360) + 360) % 360 / 10) % 36 || 36);
 
 // ---- rivers -------------------------------------------------------------------------------------
+/**
+ * Where two stretches of river run into each other, the water of both is at the height of the lower one. Without this the
+ * bank of the upper stretch stands as a wall across the lower one.
+ */
+function levelRivers(lines) {
+  const all = lines.flatMap((l, k) => l.points.map((p, i) => ({ p, k, i })));
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    for (const a of all) for (const b of all) {
+      if ((a.k === b.k && Math.abs(a.i - b.i) < 8) || a.p.y <= b.p.y + 1) continue;
+      const d = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z); const near = (a.p.w + b.p.w) * 4.5;
+      if (d > near * 2) continue;
+      const top = b.p.y + 0.5 + Math.max(0, d - near) * 0.06; if (a.p.y > top) { a.p.y = top; moved = true; }
+    }
+    // Still running downhill, with no waterfall upstream of the meeting.
+    for (const { points } of lines) {
+      for (let i = points.length - 2; i >= 0; i--) points[i].y = Math.min(points[i].y, points[i + 1].y + 40);
+      for (let i = 1; i < points.length; i++) points[i].y = Math.min(points[i].y, points[i - 1].y - 0.1);
+    }
+    if (!moved) break;
+  }
+}
+
 function generateRivers(cfg, base, rng) {
   const lines = [];
   const step = 450;
@@ -368,6 +391,7 @@ export function buildMap(id) {
   const map = { id, cfg, hf, rivers, riverLines, lakes, cities, airports, navaids, waypoints, roads: [], half: MAP_HALF };
   const infra = generateInfrastructure({ cfg, hf, cities, airports, lakes, rivers }, cfg.seed * 13 + 99);
   hf.setPits(infra.quarries);
+  levelRivers(riverLines); // after the layout, so towns, airports and roads stay where they are
   map.roads = infra.roads;
   map.rails = infra.rails;
   map.infra = infra;

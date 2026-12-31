@@ -84,10 +84,12 @@ gfx_density: { section: 'World detail', label: 'Tree density', type: 'options', 
   gfx_look: { section: 'Picture', label: 'Colour grading', type: 'options', options: [['natural', 'Natural'], ['filmic', 'Filmic'], ['vivid', 'Vivid'], ['cool', 'Cool']], default: 'filmic', post: true },
   gfx_brightness: { section: 'Picture', label: 'Brightness', type: 'range', min: 0.6, max: 1.6, step: 0.05, default: 1, format: (v) => `${Math.round(v * 100)}%` },
   gfx_sharpen: { section: 'Picture', label: 'Sharpening', type: 'range', min: 0, max: 1, step: 0.05, default: 0.35, format: (v) => `${Math.round(v * 100)}%`, post: true },
-  dashboard: {
-    section: 'Display', label: 'Dashboard', type: 'bool', default: true,
-    hint: 'A realistic instrument panel along the bottom of the screen with a throttle quadrant, flap and gear levers and switches. F10 collapses it.',
+  hudStyle: {
+    section: 'Display', label: 'HUD style', type: 'options', options: [['slim', 'Slim'], ['dashboard', 'Full dashboard']], default: 'slim',
+    hint: 'Slim draws speed, height and heading over the picture. Full dashboard is the instrument panel of the aircraft with its levers and switches. F10 switches between them in flight.',
   },
+  hud_marker: { section: 'Display', label: 'Objective marker', type: 'bool', default: true, hint: 'Shows where the next gate, waypoint or destination is, with an arrow when it is out of view.' },
+  hud_hints: { section: 'Display', label: 'Key hints', type: 'bool', default: true, hint: 'The line of keys at the start of a flight.' },
   hudScale: {
     section: 'Display', label: 'HUD scale', type: 'range',
     min: 0.6, max: 1.6, step: 0.05, default: 1, format: (v) => `${Math.round(v * 100)}%`,
@@ -117,6 +119,7 @@ gfx_density: { section: 'World detail', label: 'Tree density', type: 'options', 
   aid_gates: { section: 'Landing and replay', label: 'Approach gates', type: 'options', options: [['off', 'Off'], ['landing', 'On approach'], ['on', 'Always near a runway']], default: 'landing', hint: 'Gates in the sky along the 3 degree path to the touchdown zone. Green: on path. Amber: off path.' },
   aid_callouts: { section: 'Landing and replay', label: 'Height call-outs', type: 'bool', default: true, hint: 'Five hundred, one hundred, fifty, thirty, ten.' },
   aid_report: { section: 'Landing and replay', label: 'Landing report', type: 'bool', default: true, hint: 'Score, centreline, touchdown point, crab, g and the approach profile after each landing.' },
+  evt_ghost: { section: 'Game', label: 'Race ghost', type: 'bool', default: true, hint: 'Fly against a see-through copy of your best run.' },
   replay_minutes: { section: 'Landing and replay', label: 'Replay length', type: 'options', options: [['0', 'Off'], ['2', '2 minutes'], ['5', '5 minutes'], ['10', '10 minutes']], default: '5', hint: 'How much of the flight is kept for the replay (F1 in flight, or from the pause menu).' },
   weather: {
     section: 'Game',

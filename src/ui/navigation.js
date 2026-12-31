@@ -124,7 +124,7 @@ export function createNavigator({ ui, screens, input, settings, audio }) {
     if (!ctx) return false;
     if (ctx.matches('.crash-card')) return false;
     if (ctx.matches('.error-overlay')) { ctx.querySelector('button:last-child')?.click(); return true; }
-    const btn = [...ctx.querySelectorAll('button')].find((b) => visible(b) && /^(back|close|resume)$/i.test(b.textContent.trim()));
+    const btn = [...ctx.querySelectorAll('button')].find((b) => visible(b) && (b.dataset.back || /^(back|close|resume)$/i.test(b.textContent.trim())));
     if (btn) { btn.click(); audio?.click?.(); return true; }
     return false;
   }

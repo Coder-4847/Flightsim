@@ -32,6 +32,7 @@ export function newSave(name = 'Pilot') {
     career: { completed: {} }, // missionId -> { stars, payout, best: seconds, plays }
     vip: { completed: {} },
     emergency: { best: {}, played: 0 }, // seed -> { score, grade, time }
+    events: {}, // race | landing | speed | school -> { id: { value, medal, plays, splits? } }
     last: {}, // remembered choices
   };
 }
@@ -54,7 +55,7 @@ export function sanitizeSave(raw) {
       airborneHours: num(stats.airborneHours), passengers: num(stats.passengers), cargoKg: num(stats.cargoKg), earned: num(stats.earned),
       spent: num(stats.spent), bestLandingFpm: stats.bestLandingFpm == null ? null : num(stats.bestLandingFpm, null, 0, 5000),
     },
-    career: { completed: {} }, vip: { completed: {} }, emergency: { best: {}, played: num(raw.emergency?.played) }, last: {},
+    career: { completed: {}, jobs: num(raw.career?.jobs, 0, 0, 1e6), board: num(raw.career?.board, 0, 0, 1e6) }, vip: { completed: {} }, emergency: { best: {}, played: num(raw.emergency?.played), streak: num(raw.emergency?.streak), bestStreak: num(raw.emergency?.bestStreak) }, last: {},
   };
   if (isObj(raw.liveries)) {
     for (const [id, list] of Object.entries(raw.liveries)) if (AIRCRAFT_IDS.includes(id) && Array.isArray(list)) out.liveries[id] = [...new Set(list.map((l) => str(l, '', 24)).filter(Boolean))];
@@ -80,6 +81,15 @@ export function sanitizeSave(raw) {
   if (isObj(raw.emergency?.best)) {
     for (const [seed, r] of Object.entries(raw.emergency.best).slice(0, 500)) {
       if (isObj(r)) out.emergency.best[str(seed, '', 16)] = { score: Math.round(num(r.score, 0, 0, 100)), grade: str(r.grade, 'F', 2), time: num(r.time, 0, 0, 1e7) };
+    }
+  }
+  if (isObj(raw.events)) {
+    for (const kind of ['race', 'landing', 'speed', 'school']) for (const [id, r] of Object.entries(isObj(raw.events[kind]) ? raw.events[kind] : {}).slice(0, 100)) {
+      if (!isObj(r)) continue;
+      (out.events[kind] ??= {})[str(id, '', 24)] = {
+        value: r.value == null ? null : num(r.value, null, -1e7, 1e7), medal: Math.round(num(r.medal, 0, 0, 4)), plays: Math.floor(num(r.plays, 1, 0, 1e6)),
+        ...(Array.isArray(r.splits) ? { splits: r.splits.slice(0, 200).map((v) => num(v, 0, 0, 1e6)) } : {}),
+      };
     }
   }
   if (isObj(raw.last)) out.last = JSON.parse(JSON.stringify(raw.last).slice(0, 4000));

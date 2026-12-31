@@ -1,6 +1,7 @@
 import { crashPenalty, comfortTier, missionPayout, vipLandingFactor, vipPayout } from './economy.js';
 import { describeGoal, goalMet, missionById, missionUnlocked, resolveMission, MISSIONS } from './missions.js';
-import { ComfortMeter, VIP_CONTRACTS, resolveVip, vipById } from './vip.js';
+import { jobById } from './board.js';
+import { ComfortMeter, VipRequests, VIP_CONTRACTS, resolveVip, vipById } from './vip.js';
 
 // Career missions and VIP escorts share one flow: fly the aircraft you are given from A (optionally
 // past some waypoints) to B, land, and be paid on a scale that depends on how well you did.
@@ -14,7 +15,7 @@ const hashId = (id) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0
 
 export function resolvePlan(plan) {
   if (plan.mode === 'vip') return resolveVip(vipById(plan.id));
-  return resolveMission(missionById(plan.id));
+  return resolveMission(plan.id.startsWith('job:') ? jobById(plan.id) : missionById(plan.id));
 }
 
 export class ContractMode {
@@ -42,6 +43,7 @@ export class ContractMode {
     this.failed = null;
     this.comfort = this.isVip ? new ComfortMeter(this.runner.upgrades.includes('cabin') ? 0.75 : 1) : null;
     this.lastGrade = null;
+    this.requests = this.isVip ? new VipRequests(this) : null;
     this.warnedWrong = false;
     this.runner.toast(`${this.isVip ? 'VIP' : 'Mission'}: ${this.def.title}`);
   }
@@ -61,6 +63,7 @@ export class ContractMode {
       }
     }
     this.comfort?.update(dt, tel);
+    this.requests?.update(dt, tel, m);
     if (this.comfort && this.comfort.value <= 0 && !this.failed) this.#fail(`${d.vip} has demanded that the flight be abandoned`, false);
     if (d.deadline && this.elapsed / 60 > d.deadline && !this.failed) this.#fail('You missed the deadline', false);
   }
@@ -105,6 +108,7 @@ export class ContractMode {
       const tier = comfortTier(this.comfort.value);
       stars = vipLandingFactor(p.grade) >= 0.8 && tier.factor >= 0.9 ? (onTime ? 3 : 2) : vipLandingFactor(p.grade) > 0.25 && tier.factor >= 0.7 ? 2 : 1;
       notes.push(`Comfort: ${tier.label} (${Math.round(this.comfort.value)}%)${this.comfort.worstReason ? ` · rough moments: ${this.comfort.worstReason}` : ''}`);
+      for (const t of this.requests.done) { const tip = Math.round((d.base * 0.12 * r.multiplier) / 10) * 10; pay.lines.push({ label: `Tip: ${t}`, amount: tip }); pay.total += tip; }
       if (d.arriveBy) notes.push(onTime ? `On time (due within ${d.arriveBy} min)` : `Late: due within ${d.arriveBy} min`);
     } else {
       goals = d.goals.map((g) => ({ text: describeGoal(g), met: goalMet(g, report) }));
@@ -125,7 +129,7 @@ export class ContractMode {
     }
     const { paid } = r.bank({ total, landed: true, trackKm: p.trackKm, airborneSec: p.airborneSec, pax: d.pax ?? 0, cargoKg: d.cargoKg ?? 0, fpm: p.fpm, reason: this.isVip ? 'vip' : 'career' });
     // Progress.
-    if (save) {
+    if (save && d.job != null) { save.career.jobs = (save.career.jobs ?? 0) + 1; save.career.board = (save.career.board ?? 0) + 1; r.saves.autosave('mission'); } else if (save) {
       const book = save[this.isVip ? 'vip' : 'career'].completed;
       const best = book[d.id];
       book[d.id] = {
@@ -135,9 +139,9 @@ export class ContractMode {
       r.saves.autosave('mission');
     }
     const list = this.isVip ? VIP_CONTRACTS : MISSIONS;
-    const next = list[list.findIndex((x) => x.id === d.id) + 1] ?? null;
+    const next = d.job != null ? null : list[list.findIndex((x) => x.id === d.id) + 1] ?? null;
     r.finish({
-      mode: this.plan.mode, title: this.isVip ? 'Escort complete' : 'Mission complete', subtitle: d.title, success: true, stars,
+      mode: this.plan.mode, title: this.isVip ? 'Escort complete' : 'Mission complete', subtitle: d.title, success: true, stars, job: d.job != null,
       goals, lines: pay.lines, total: paid, notes, grade: p.grade, missionId: d.id, nextId: next?.id ?? null,
       nextUnlocked: next ? (this.isVip ? !!save?.vip.completed[d.id] : missionUnlocked(save, next.id)) : false,
       replay: !!prior,
@@ -156,6 +160,22 @@ export class ContractMode {
       mode: this.plan.mode, crash: crashed, success: false, title: crashed ? 'Crashed' : 'Mission failed', subtitle: reason,
       lines: charged ? [{ label: `Repair bill${insured ? ' (insured)' : ''}`, amount: -charged }] : [], total: -charged, notes: [d.title], missionId: d.id,
     });
+  }
+
+  /** Where to go next, for the marker in the picture. */
+  marker() {
+    const m = this.runner.session.model; if (!m || this.failed || (m.gear.weightOnWheels && this.runner.tracker?.airborneSec > 5)) return null;
+    const via = this.def.via.find((v) => !this.viaDone.has(v.id)); const t = via ?? this.def.toAirport;
+    return { x: t.x, z: t.z, y: (via ? m.world.groundHeight(t.x, t.z) : t.elevation) + 60, label: via ? via.name : t.code, kind: via ? 'point' : 'runway' };
+  }
+
+  hud() {
+    if (!this.isVip) {
+      if (this.failed) return null; const d = this.def; const via = d.via.find((x) => !this.viaDone.has(x.id)); const m = this.runner.session.model; const t = via ?? d.toAirport; const km = m ? Math.hypot(m.pos.x - t.x, m.pos.z - t.z) / 1000 : 0; const left = d.deadline ? d.deadline * 60 - this.elapsed : null;
+      return { kicker: d.title, big: null, sub: `${via ? `Over ${via.name}` : `Land at ${d.toAirport.name}`} · ${km.toFixed(km < 10 ? 1 : 0)} km${left != null ? ` · ${left > 0 ? `${Math.ceil(left / 60)} min left` : 'late'}` : ''}` };
+    }
+    if (!this.comfort) return null; const v = this.comfort.value; const q = this.requests.active;
+    return { kicker: `${this.def.vip} · ${comfortTier(v).label}`, big: null, sub: q ? `${q.text} (${Math.max(0, Math.ceil(q.left))} s)` : this.comfort.reason ? `Not happy: ${this.comfort.reason}` : 'Enjoying the flight', progress: v / 100, tone: v > 65 ? 'good' : v > 40 ? 'warn' : 'bad', target: null };
   }
 
   info() {
@@ -188,6 +208,8 @@ export class ContractMode {
     const out = { title: d.title, subtitle: this.isVip ? `${d.vip} · fare ${d.base.toLocaleString('en-US')} cr` : `Contract ${d.base.toLocaleString('en-US')} cr`, rows, goals };
     if (this.comfort) {
       const tier = comfortTier(this.comfort.value);
+      for (const t of this.requests.done) goals.push({ text: t, bonus: true, done: true });
+      if (this.requests.active) goals.push({ text: this.requests.active.text, bonus: true, done: false });
       out.bars = [{ label: 'Passenger comfort', value: this.comfort.value, max: 100, tone: this.comfort.value > 65 ? 'good' : this.comfort.value > 40 ? 'warn' : 'bad', text: `${Math.round(this.comfort.value)}% · ${tier.label}${this.comfort.reason ? ` · ${this.comfort.reason}` : ''}` }];
     }
     return out;

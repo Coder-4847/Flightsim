@@ -1,3 +1,4 @@
+import { rankOf } from '../progress/rank.js';
 import { h } from './dom.js';
 
 // A small strip showing who is flying and how much money they have. Shared by the mode, shop and
@@ -14,7 +15,7 @@ export function createPilotBar(saves, { onClick } = {}) {
     const s = saves.active;
     name.textContent = s ? s.name : 'No pilot';
     money.textContent = s ? credits(s.money) : '';
-    meta.textContent = s ? `${s.aircraft.length} aircraft` : 'Quick Flight only';
+    meta.textContent = s ? rankOf(s).name : 'Create one to earn money';
     el.classList.toggle('empty', !s);
   };
   saves.on('change', el.refresh);

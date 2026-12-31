@@ -189,8 +189,25 @@ export class EmergencyMode {
       if (f.done || this.elapsed < f.at) continue;
       f.done = true;
       const rec = s.failures.trigger(f.type, { ...(f.engine != null ? { engine: f.engine } : {}), ...(f.axis ? { axis: f.axis } : {}) });
-      if (rec) this.fired.push(FAILURE_NAMES[f.type]);
+      if (rec) {
+        this.fired.push(FAILURE_NAMES[f.type]); const best = this.recommend();
+        this.runner.emit('flash', { text: FAILURE_NAMES[f.type], tone: 'bad', sub: best ? `Nearest long runway: ${best.a.name}, ${(best.d / 1000).toFixed(0)} km` : '' });
+      }
     }
+  }
+
+  /** The airport that makes most sense from here: near, long enough, and not behind if it can be helped. */
+  recommend() {
+    const m = this.runner.session.model; if (!m || !this.airports.length) return null; const h = Math.atan2(m.vel.x, -m.vel.z);
+    const list = this.airports.map((a) => { const dx = a.x - m.pos.x; const dz = a.z - m.pos.z; const d = Math.hypot(dx, dz); let turn = Math.abs(Math.atan2(dx, -dz) - h); if (turn > Math.PI) turn = 2 * Math.PI - turn; return { a, d, cost: d + turn * 1500 - (a === this.last ? 3000 : 0) }; }).sort((p, q) => p.cost - q.cost);
+    this.last = list[0].a; return list[0];
+  }
+
+  marker() { const m = this.runner.session.model; if (!this.fired?.length || !m || m.gear.weightOnWheels) return null; const b = this.recommend(); return b && { x: b.a.x, z: b.a.z, y: b.a.elevation + 60, label: b.a.code, kind: 'runway' }; }
+
+  hud() {
+    if (!this.fired?.length) return null; const b = this.recommend(); const m = this.runner.session.model;
+    return { kicker: this.fired.join(' + '), big: null, sub: b && !m.gear.weightOnWheels ? `${b.a.name} · ${(b.d / 1000).toFixed(1)} km · ${Math.max(...b.a.runways.map((x) => x.length))} m runway` : 'Bring it to a stop', progress: null, target: null, tone: 'bad' };
   }
 
   onTracker(type, p) {
@@ -211,11 +228,11 @@ export class EmergencyMode {
     const pay = emergencyPayout({ score, aircraftId: sc.aircraftId, difficulty: sc.difficulty, multiplier: r.multiplier });
     const { paid } = r.bank({ total: pay.total, landed: true, trackKm: p.trackKm, airborneSec: p.airborneSec, fpm: p.fpm, reason: 'emergency' });
     const grade = emergencyGrade(score);
-    this.#record(score, grade);
+    this.#record(score, grade); const run = r.saves.active?.emergency.streak ?? 0;
     r.finish({
       mode: 'emergency', title: p.survived ? (p.hurt ? 'Everyone got out, with injuries' : 'Everyone walked away') : 'Emergency resolved', subtitle: `${this.spec.name} · seed ${sc.seed}${p.survived ? ` · ${p.reason}` : ''}`, success: true, score, scoreGrade: grade,
       lines: [...parts.map((x) => ({ ...x, kind: 'score' })), ...pay.lines], total: paid,
-      notes: [`${this.fired.join(' + ') || 'No failure triggered'} · ${Math.round(this.elapsed / 60 * 10) / 10} min`, `Touchdown: ${p.grade} (${Math.round(p.fpm)} ft/min)`],
+      notes: [`${this.fired.join(' + ') || 'No failure triggered'} · ${Math.round(this.elapsed / 60 * 10) / 10} min`, `Touchdown: ${p.grade} (${Math.round(p.fpm)} ft/min)`, ...(run > 1 ? [`${run} emergencies in a row brought down safely`] : [])],
       seed: sc.seed, grade: p.grade,
     });
   }
@@ -236,7 +253,7 @@ export class EmergencyMode {
   #record(score, grade) {
     const save = this.runner.saves.active;
     if (!save) return;
-    save.emergency.played += 1;
+    save.emergency.played += 1; save.emergency.streak = score >= 60 ? (save.emergency.streak ?? 0) + 1 : 0; save.emergency.bestStreak = Math.max(save.emergency.bestStreak ?? 0, save.emergency.streak);
     const key = String(this.sc.seed);
     const best = save.emergency.best[key];
     if (!best || score > best.score) save.emergency.best[key] = { score, grade, time: Math.round(this.elapsed) };

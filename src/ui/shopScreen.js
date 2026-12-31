@@ -2,6 +2,7 @@ import { AIRCRAFT } from '../aircraft/index.js';
 import { ECONOMY, UPGRADES, liveriesFor, specWithLivery } from '../progress/catalog.js';
 import { MAX_LEVEL, MAX_UPGRADES, TRACKS, levelOf, remainingCost, tunedSpec } from '../progress/tuning.js';
 import { createAircraftPreview } from './aircraftPreview.js';
+import { artStyle, screenHead } from './art.js';
 import { h } from './dom.js';
 import { createPilotBar, credits } from './pilotBar.js';
 
@@ -130,9 +131,9 @@ export function createShopScreen({ saves, onBack, onPilots }) {
     body.replaceChildren(tab === 'aircraft' ? aircraftTab() : tab === 'tuning' ? tuningTab() : tab === 'liveries' ? liveriesTab() : upgradesTab());
   }
 
-  const el = h('section.select-screen',
-    h('div.select-card.wide',
-      h('header.settings-head', h('div.setup-title', h('h2', 'Shop'), h('span.setup-map', 'Spend what you earn.')), h('div.head-actions', bar, h('button.btn.small', { onclick: onBack }, 'Back'))),
+  const el = h('section.fs-screen', h('div.fs-art', { style: artStyle('hero') }),
+    h('div.fs-wrap',
+      screenHead({ kicker: 'Hangar', title: 'Shop', sub: 'Aircraft, paint schemes and upgrades. Spend what you earn.', onBack, right: [bar] }),
       h('div.select-body', tabs, body, notice),
     ),
   );

@@ -43,9 +43,9 @@ export const concorde = craft({
   aero: { cl0: 0.02, vortex: 3.5, cd0: 0.0095, waveDrag: 0.0085, machCrit: 0.95, gearCd: 0.012, speedbrakeCd: 0, cmDe: 0.4, clDa: 0.16 },
   fcs: { nzMax: 2.5, nzMin: -0.8, alphaLimit: 22, rollRate: 40 },
   gear: gear(18.2, -2.1, -5.3, 3.86, { transitTime: 10, travel: 0.5, wheelRadius: 0.6, steerMax: 60 }),
-  strike: [{ x: -27, y: 1.4, z: 0 }, { x: -14, y: -0.5, z: -12.4 }, { x: -14, y: -0.5, z: 12.4 }, { x: 0, y: -1.7, z: 0 }, { x: -13, y: -2.9, z: -5.3 }, { x: -13, y: -2.9, z: 5.3 }],
+  strike: [{ x: -27, y: 1.4, z: 0 }, { x: -14, y: -0.5, z: -12.4 }, { x: -14, y: -0.5, z: 12.4 }, { x: 0, y: -1.7, z: 0 }, { x: -13, y: -2.4, z: -5.3 }, { x: -13, y: -2.4, z: 5.3 }],
   engines: {
-    spec: { type: 'turbofan', afterburner: true, thrust: 169000, thrustDry: 139000, abThreshold: 0.85, altitudeLapse: 0.78, machSlope: 0.42, idle: 0.2, spoolUp: 5, spoolDown: 4, fuelFlowIdle: 0.3, fuelFlowMax: 2.6, fuelFlowAb: 5.6, rpmMax: 100 },
+    spec: { type: 'turbofan', afterburner: true, thrust: 169000, thrustDry: 139000, abThreshold: 0.85, altitudeLapse: 0.78, machSlope: 0.56, idle: 0.2, spoolUp: 5, spoolDown: 4, fuelFlowIdle: 0.3, fuelFlowMax: 2.6, fuelFlowAb: 5.6, rpmMax: 100 },
     positions: [-6.4, -4.6, 4.6, 6.4].map((z) => ({ x: -12, y: -1.6, z })),
   },
   limits: { vne: 540, mmo: 2.1, nzPos: 2.5, nzNeg: -1, hardLanding: 2.6, crashLanding: 4.4, tmax: 140 },
@@ -89,7 +89,7 @@ export const blackbird = craft({
   gear: gear(12.3, -1.4, -3.3, 2.55, { wheelRadius: 0.35 }),
   strike: [{ x: -13.5, y: 0.0, z: 0 }, { x: -9, y: 0, z: -8.4 }, { x: -9, y: 0, z: 8.4 }, { x: 0, y: -0.9, z: 0 }],
   engines: {
-    spec: { type: 'turbofan', afterburner: true, thrust: 151000, thrustDry: 111000, abThreshold: 0.8, altitudeLapse: 0.72, machSlope: 0.52, idle: 0.2, spoolUp: 5, spoolDown: 4, fuelFlowIdle: 0.3, fuelFlowMax: 2.4, fuelFlowAb: 5.4, rpmMax: 100 },
+    spec: { type: 'turbofan', afterburner: true, thrust: 151000, thrustDry: 111000, abThreshold: 0.8, altitudeLapse: 0.72, machSlope: 0.8, idle: 0.2, spoolUp: 5, spoolDown: 4, fuelFlowIdle: 0.3, fuelFlowMax: 2.4, fuelFlowAb: 5.4, rpmMax: 100 },
     positions: [{ x: -6, y: 0, z: -4.6 }, { x: -6, y: 0, z: 4.6 }],
   },
   limits: { vne: 500, mmo: 3.4, nzPos: 3.5, nzNeg: -1, hardLanding: 2.8, crashLanding: 4.6, tmax: 430 },

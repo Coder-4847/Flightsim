@@ -1,4 +1,7 @@
+import { artStyle, screenHead } from './art.js';
+import { eventMedals, rankOf } from '../progress/rank.js';
 import { h } from './dom.js';
+import { medalIcon } from './medals.js';
 import { credits } from './pilotBar.js';
 import { SLOT_COUNT } from '../progress/saves.js';
 
@@ -51,11 +54,14 @@ export function createSavesScreen({ saves, onBack, onPicked }) {
       credits(save.money), `${save.aircraft.length} aircraft`, `${done} career missions`, `${save.stats.flights} flights`,
       `${save.stats.distanceKm.toFixed(0)} km`, `${save.stats.airborneHours.toFixed(1)} h airborne`,
     ];
+    const rank = rankOf(save); const medals = eventMedals(save);
     const rename = editing === slot
       ? h('input', { type: 'text', value: save.name, maxLength: 24, 'aria-label': 'Pilot name', onkeydown: (e) => { if (e.key === 'Enter') { saves.rename(slot, e.target.value); editing = 0; paint(); } } })
       : h('strong', save.name);
     return h('div.slot-card' + (active ? '.active' : ''), { dataset: { slot } },
       h('div.slot-head', h('span.slot-no', `Slot ${slot}`), rename, active && h('span.slot-flag', 'In use')),
+      h('div.slot-rank', h('b', rank.name), h('div.slot-xp', h('i', { style: `width:${Math.round(rank.progress * 100)}%` })), h('span', rank.next ? `${rank.xp} / ${rank.next.at} points to ${rank.next.name}` : `${rank.xp} points`)),
+      h('div.slot-medals', [4, 3, 2, 1].map((m) => h('span', medalIcon(m, 22), String(medals[m])))),
       h('div.slot-stats', stats.map((s) => h('span', s))),
       h('div.slot-actions',
         h('button.btn.small' + (active ? '' : '.primary'), { onclick: () => { saves.activate(slot); notice.textContent = ''; paint(); onPicked?.(); } }, active ? 'Continue' : 'Use this pilot'),
@@ -71,11 +77,11 @@ export function createSavesScreen({ saves, onBack, onPicked }) {
     list.replaceChildren(...saves.list().map(slotCard));
   }
 
-  const el = h('section.select-screen',
-    h('div.select-card',
-      h('header.settings-head', h('h2', 'Pilots and saves'), h('div.head-actions', h('button.btn.small', { onclick: onBack }, 'Back'))),
+  const el = h('section.fs-screen', h('div.fs-art', { style: artStyle('hero') }),
+    h('div.fs-wrap',
+      screenHead({ kicker: 'Profile', title: 'Pilots', sub: `${SLOT_COUNT} pilots are kept in this browser. Export one to back it up or move it to another device.`, onBack, right: [] }),
       h('div.select-body',
-        h('p.help', `${SLOT_COUNT} pilots are stored in this browser. The game saves after every landing and mission, when you pause, and when you buy something. Export a file to keep a backup or move to another device.`),
+        h('p.help', 'The game saves after every landing and mission, when you pause and when you buy something.'),
         storageWarn, list, notice, fileInput),
     ),
   );

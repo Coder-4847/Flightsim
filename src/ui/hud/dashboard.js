@@ -89,12 +89,12 @@ export function createDashboard(hud) {
   const switches = h('div.d-switches');
   const instruments = h('div.d-instruments');
   const quadrant = h('div.d-quadrant');
-  const tab = h('button.d-tab', { type: 'button', 'aria-label': 'Collapse the dashboard', onclick: () => setCollapsed(!collapsed) }, '▾');
+  const tab = h('button.d-tab', { type: 'button', 'aria-label': 'Switch to the slim HUD', onclick: () => switchStyle() }, '▾');
   const el = h('section.dash', { 'aria-label': 'Instrument panel', hidden: true },
     h('i.d-screw.tl'), h('i.d-screw.tr'), tab, annunciators, plate,
     h('div.d-top', apStrip, features),
     h('div.d-body', h('div.d-bay.left', switches), h('div.d-bay.mid', instruments), h('div.d-bay.right', quadrant)));
-  tip(tab, 'Collapse or open the dashboard (F10)');
+  tip(tab, 'Switch to the slim HUD (F10)');
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 
@@ -103,15 +103,8 @@ export function createDashboard(hud) {
     new ResizeObserver(() => hud.root?.style.setProperty('--dash-h', el.hidden ? '0px' : `${el.getBoundingClientRect().height}px`)).observe(el);
   }
 
-  let collapsed = false;
-  try { collapsed = localStorage.getItem('flightsim:dashcollapsed') === '1'; } catch { /* optional */ }
-  function setCollapsed(v) {
-    collapsed = v;
-    el.classList.toggle('collapsed', v);
-    tab.textContent = v ? '▴' : '▾';
-    try { localStorage.setItem('flightsim:dashcollapsed', v ? '1' : '0'); } catch { /* optional */ }
-  }
-  setCollapsed(collapsed);
+  /** Between the slim HUD and this panel. */
+  const switchStyle = () => hud.settings.set('hudStyle', hud.settings.get('hudStyle') === 'dashboard' ? 'slim' : 'dashboard');
 
   let built = null;
   let ui = null; // handles to the live widgets
@@ -376,10 +369,6 @@ export function createDashboard(hud) {
     if (el.hidden === visible) el.hidden = !visible;
     if (!visible) return;
     build();
-    if (collapsed) {
-      ui.ann.forEach(({ lamp, test }) => lamp.classList.toggle('lit', !!test(t, m)));
-      return;
-    }
     flash = (flash + 1) % 8;
     // Half of the instruments are redrawn each frame: 30 pictures a second look the same and cost half.
     half ^= 1;
@@ -439,5 +428,5 @@ export function createDashboard(hud) {
     s.fire?.set(false, fire && flash < 4);
   }
 
-  return { el, update, rebuild: () => { built = null; }, setCollapsed, toggleCollapsed: () => setCollapsed(!collapsed), get collapsed() { return collapsed; } };
+  return { el, update, rebuild: () => { built = null; }, toggle: switchStyle };
 }

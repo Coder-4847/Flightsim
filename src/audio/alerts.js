@@ -37,6 +37,10 @@ export class AlertAudio {
   master() { if (this.#throttle('master', 3)) { this.#tone(880, 0, 0.18, 'triangle'); this.#tone(1175, 0.2, 0.18, 'triangle'); this.#tone(880, 0.4, 0.18, 'triangle'); } }
   caution() { if (this.#throttle('caution', 4)) this.#tone(660, 0, 0.35, 'sine', 0.8); }
   click() { this.bus.click(); }
+  /** A gate flown through (higher as the race goes on) or missed. */
+  gate(ok, k = 0) { if (ok) { this.#tone(880 * 2 ** (k * 0.5), 0, 0.09, 'triangle', 0.7); this.#tone(1320 * 2 ** (k * 0.5), 0.07, 0.18, 'sine', 0.55); } else { this.#tone(220, 0, 0.2, 'square', 0.28); this.#tone(165, 0.16, 0.3, 'square', 0.28); } }
+  /** The end of an event: brighter for a better medal. */
+  fanfare(medal) { const notes = [[392, 330], [523, 659], [523, 659, 784], [523, 659, 784, 1046], [523, 659, 784, 1046, 1318]][medal] ?? []; notes.forEach((f, i) => { this.#tone(f, i * 0.12, i === notes.length - 1 ? 0.7 : 0.16, 'triangle', 0.6); if (i === notes.length - 1 && medal) this.#tone(f * 1.5, i * 0.12, 0.7, 'sine', 0.3); }); }
   chime() { this.#tone(1046, 0, 0.12, 'sine', 0.6); this.#tone(1318, 0.12, 0.2, 'sine', 0.6); }
 
   /** A controller message: static and a chirp as it starts, a squelch tail once it should be over. */

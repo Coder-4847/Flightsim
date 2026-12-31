@@ -1,5 +1,6 @@
 import { buildMap } from '../world/mapBuilder.js';
 import { MAP_HALF, MAP_LIST, MAP_SIZE_KM } from '../world/maps.js';
+import { artStyle, screenHead } from './art.js';
 import { h } from './dom.js';
 
 // Map picker: one card per map with a relief preview drawn from the generated world itself.
@@ -91,10 +92,10 @@ export function createMapSelect({ onSelect, onBack }) {
     grid.append(card);
     return { cfg, canvas, card };
   });
-  const el = h('section.select-screen',
-    h('div.select-card',
-      h('header.settings-head', h('h2', 'Choose a map'), h('button.btn.small', { onclick: onBack }, 'Back')),
-      h('div.select-body', grid, h('p.help', 'Every map is generated from a fixed seed, so the terrain, towns and airports are identical each time. Previews show relief, roads, lakes, towns (grey dots) and airports (white diamonds).')),
+  const el = h('section.fs-screen', h('div.fs-art', { style: artStyle('hero') }),
+    h('div.fs-wrap',
+      screenHead({ kicker: 'Where to', title: 'Choose a map', sub: 'Each one is 50 by 50 kilometres, with its own towns, airports and weather.', onBack, right: [] }),
+      h('div.select-body', grid, null),
     ),
   );
   // Draw previews lazily the first time the screen opens (world generation takes a moment).

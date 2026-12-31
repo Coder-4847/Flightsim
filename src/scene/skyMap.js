@@ -27,7 +27,10 @@ uniform float uHdrMix;    // 0 analytic sky .. 1 photographic sky
 vec3 hdrDecode(vec3 s) { vec3 v = min(s * s, vec3(0.82)); return 2.0 * v / (1.0 - v); }
 vec3 hdrTap(sampler2D t, float lon, float el, float turn, float warp) {
   float e = pow(el, warp);
-  return hdrDecode(textureLod(t, vec2(lon + turn, 0.002 + 0.996 * e), 0.0).rgb);
+  vec3 c = hdrDecode(textureLod(t, vec2(lon + turn, 0.002 + 0.996 * e), 0.0).rgb);
+  // Next to the sun red reaches the top of the file's range before green does, which left yellow-green and pink bands in the haze.
+  c.g = min(c.g, (c.r + c.b) * 0.53);
+  return c;
 }
 vec3 skyRadiance(vec3 d) {
   vec3 col = atmoModel(d);

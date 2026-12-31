@@ -1,3 +1,4 @@
+import { artStyle, screenHead } from './art.js';
 import { h } from './dom.js';
 import { SETTINGS_SCHEMA } from '../storage/settings.js';
 import { ACTIONS, CATEGORIES, labelFor, prettyKey } from '../storage/keybinds.js';
@@ -247,12 +248,9 @@ export function createSettingsScreen({ settings, bindings, input, onBack, onPilo
   for (const t of TABS) tabBar.append(h('button', { type: 'button', role: 'tab', dataset: { tab: t.id }, onclick: () => showTab(t.id) }, t.label));
 
   const back = () => { if (capturing) stopCapture(); armed = false; wipe.textContent = 'Erase all game data'; onBack(); };
-  const el = h('section.settings-screen',
-    h('div.settings-card',
-      h('header.settings-head',
-        h('h2', 'Settings'),
-        h('button.btn.small', { onclick: back }, 'Back'),
-      ),
+  const el = h('section.fs-screen.settings-screen', h('div.fs-art', { style: artStyle('hero') }),
+    h('div.fs-wrap',
+      screenHead({ kicker: 'Options', title: 'Settings', sub: 'Everything is saved as you change it. On a slower device, start with the graphics preset.', onBack: back, right: [] }),
       h('div.settings-layout', tabBar, body),
     ),
   );

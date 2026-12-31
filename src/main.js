@@ -1,5 +1,6 @@
 import './style.css';
 import './theme.css';
+import './screens.css';
 import { GameLoop } from './core/loop.js';
 import { GameState, StateMachine } from './core/stateMachine.js';
 import { watchModes } from './game/modes.js';
@@ -16,6 +17,10 @@ import { getAudio } from './audio/audioBus.js';
 import { EngineSound } from './audio/engineSound.js';
 import { ModeRunner } from './modes/runner.js';
 import { SaveManager } from './progress/saves.js';
+import { EVENT_KINDS } from './modes/events.js';
+import { MAPS } from './world/maps.js';
+import { getAircraft } from './aircraft/index.js';
+import { createEventScreen } from './ui/eventScreen.js';
 import { createContractScreen } from './ui/contractScreen.js';
 import { createDebrief } from './ui/debrief.js';
 import { createEmergencyScreen } from './ui/emergencyScreen.js';
@@ -80,7 +85,7 @@ function boot() {
   const screens = new ScreenManager(uiRoot);
   const hud = createHud();
   const flightHud = createFlightHud({
-    settings, input,
+    settings, input, runner, bindings,
     onReplay: (at) => openReplay(at),
     onRestart: () => restartFlight(),
     onSelect: () => leaveToMenu(runner.active ? modeScreenFor() : 'setup'),
@@ -110,7 +115,7 @@ function boot() {
     else state.go(GameState.PAUSED); // never drop the player back into a moving aircraft unprepared
   };
   session.onReplaySound = (kind, e) => { if (kind === 'touchdown') audio.touchdown(e.sink ?? 0); else if (kind === 'damage') audio.damage(e); else if (!e.survived) audio.crash(); };
-  session.onLanding = (report) => { if (settings.get('aid_report') && !session.model?.crashed) flightHud.showLanding(report); };
+  session.onLanding = (report) => { if (runner.kind === 'landing') { runner.onLanding(report); return; } if (settings.get('aid_report') && !session.model?.crashed) flightHud.showLanding(report); };
   const loadingScreen = createLoadingScreen();
   let settingsReturn = 'main';
 
@@ -129,6 +134,7 @@ function boot() {
 
   /** Begin a flight: a Quick Flight choice from the setup screen, or a game-mode plan. */
   const launch = (plan) => {
+    if (state.is(GameState.PAUSED, GameState.FLYING)) { menuScreen = 'main'; state.go(GameState.MENU); } // straight from one flight into the next: pack up the old one first
     if (!plan.mode || plan.mode === 'quick') {
       runner.clear();
       selection = plan;
@@ -138,7 +144,7 @@ function boot() {
     state.go(GameState.LOADING);
   };
   const startFlight = (choice) => launch(choice.mode === 'free' ? { ...choice, mode: 'free' } : { ...choice, mode: 'quick' });
-  const modeScreenFor = () => ({ free: 'setup', career: 'career', vip: 'vip', emergency: 'emergency' })[runner.kind] ?? 'main';
+  const modeScreenFor = () => ({ race: 'race', landing: 'landing', speed: 'speed', school: 'school', free: 'setup', career: 'career', vip: 'vip', emergency: 'emergency' })[runner.kind] ?? 'main';
   const leaveToMenu = (screen) => {
     menuScreen = screen ?? (runner.active ? modeScreenFor() : 'main');
     state.go(GameState.MENU);
@@ -165,7 +171,7 @@ function boot() {
   const announceStart = () => {
     const sim = session.systems.atc;
     const keys = `W/S pitch · A/D roll · Q/E rudder · Shift/Ctrl throttle · Space brakes · B parking brake · G gear · F/V flaps · C camera${sim ? ' · R radio · K checklist' : ''} · H hide HUD`;
-    const info = runner.active ? runner.info() : null;
+    const info = runner.active ? runner.info() : null; if (EVENT_KINDS[runner.kind]) return; // the banner says what to do
     flightHud.showHint(info ? `${info.title} · F9 shows your objectives · ${keys}` : keys);
   };
 
@@ -200,13 +206,16 @@ function boot() {
     else if (id === 'career') needPilot('modes', () => openScreen('career'));
     else if (id === 'vip') needPilot('modes', () => openScreen('vip'));
     else if (id === 'emergency') needPilot('modes', () => openScreen('emergency'));
+    else if (EVENT_KINDS[id]) openScreen(id);
   };
-  const begin = (plan) => needPilot('modes', () => launch(plan));
+  const begin = (plan) => (EVENT_KINDS[plan.mode] ? launch(plan) : needPilot('modes', () => launch(plan)));
+  const openEvent = (kind, id) => { screens.show(kind); screenEls[kind].select(id); };
 
   screenEls.main = screens.register('main', createMainMenu({
     saves, stage, onPilots: () => openSaves('main'),
+    onEvent: openEvent,
     onStart: () => openScreen('modes'),
-    onContinue: () => openScreen('modes'),
+    onContinue: () => openScreen('career'),
     onSettings: () => openSettings('main'),
     onControls: () => { openSettings('main'); settingsScreen.showTab('controls'); },
     onAbout: () => openScreen('about'),
@@ -230,6 +239,7 @@ function boot() {
   screenEls.career = screens.register('career', createContractScreen({ kind: 'career', saves, onStart: begin, onBack: () => openScreen('modes'), onPilots: () => openSaves('career') }));
   screenEls.vip = screens.register('vip', createContractScreen({ kind: 'vip', saves, onStart: begin, onBack: () => openScreen('modes'), onPilots: () => openSaves('vip') }));
   screenEls.emergency = screens.register('emergency', createEmergencyScreen({ saves, onStart: begin, onBack: () => openScreen('modes'), onPilots: () => openSaves('emergency') }));
+  for (const kind of Object.keys(EVENT_KINDS)) screenEls[kind] = screens.register(kind, createEventScreen({ kind, saves, onStart: begin, onBack: () => openScreen('modes'), onPilots: () => openSaves(kind) }));
   screenEls.maps = screens.register('maps', mapScreen);
   screenEls.setup = screens.register('setup', setupScreen);
   screens.register('loading', loadingScreen);
@@ -240,7 +250,13 @@ function boot() {
     onResume: () => state.go(GameState.FLYING),
     onRestart: restartFlight,
     onSettings: () => openSettings('pause'),
+    onControls: () => { openSettings('pause'); settingsScreen.showTab('controls'); },
+    onChart: () => { screens.show('chart'); chart.openChart(); },
     onQuit: () => leaveToMenu(),
+    status: () => {
+      const m = session.model; if (!m) return null; const t = m.telemetry; const map = MAPS[session.options?.mapId]; const min = Math.floor(m.time / 60); const info = runner.active ? runner.info() : null;
+      return { name: m.spec.name, place: [map?.name, session.airport?.name].filter(Boolean).join(' · '), goals: info?.goals, facts: [['Speed', `${Math.round(t.ias)} kt`], ['Height', `${Math.round(t.altitudeFt).toLocaleString('en-US')} ft`], ['Heading', `${String(Math.round(t.heading) % 360).padStart(3, '0')}°`], ['Fuel', m.spec.glider ? 'None' : `${Math.round(t.fuel).toLocaleString('en-US')} kg`], ['Flight time', `${min}:${String(Math.floor(m.time % 60)).padStart(2, '0')}`], ['Damage', m.airframe.list().length ? `${m.airframe.list().length} parts` : 'None']] };
+    },
   });
   screens.register('pause', pauseMenu);
   // The chart: a full-screen map that pauses the flight; closing it resumes.
@@ -256,7 +272,7 @@ function boot() {
   screens.register('settings', settingsScreen);
   // The 3D stage behind the menus: the cinematic scene on the main menu (moved right to leave room for it), the same scene at 30 fps
   // behind the other screens, the hangar showroom behind aircraft selection, nothing while flying.
-  const BACKDROP = new Set(['main', 'about', 'modes', 'saves', 'shop', 'career', 'vip', 'emergency', 'maps', 'settings']);
+  const BACKDROP = new Set(['main', 'about', 'modes', 'saves', 'shop', 'career', 'vip', 'emergency', 'maps', 'settings', ...Object.keys(EVENT_KINDS)]);
   screens.onShow = (name) => {
     const menuState = state.is(GameState.MENU);
     if (!stage) return;
@@ -344,6 +360,7 @@ function boot() {
     render: (alpha, frameDt) => {
       if (!state.is(GameState.FLYING, GameState.PAUSED) || !flightScene.built) return;
       session.render(state.is(GameState.PAUSED) ? 1 : alpha, frameDt);
+      if (state.is(GameState.FLYING)) flightHud.frame();
       if (session.replaying) { replayBar.update(); if (++hudCounter % 3 === 0) engineSound.update(0.05, session.model.telemetry); return; }
       if (++hudCounter % 3 === 0 && session.model) updateHud();
     },
@@ -402,7 +419,12 @@ function boot() {
     clearTimeout(crashTimer);
     const buttons = [];
     const again = () => { pendingDebrief = false; restartFlight(); };
-    if (res.mode === 'free') {
+    if (res.event) {
+      const list = EVENT_KINDS[res.mode].list; const next = list[list.findIndex((e) => e.id === res.event) + 1];
+      buttons.push({ label: res.success && res.mode === 'school' ? 'Fly it again' : 'Try again', primary: !(res.success && next && (res.mode === 'school' || res.medal >= 3)), run: again });
+      if (res.success && next) buttons.push({ label: `Next: ${next.title}`, primary: res.mode === 'school' || res.medal >= 3, run: () => { pendingDebrief = false; launch({ mode: res.mode, id: next.id }); } });
+      buttons.push({ label: EVENT_KINDS[res.mode].title, run: () => leaveToMenu(res.mode) });
+    } else if (res.mode === 'free') {
       buttons.push({ label: 'Continue flying', primary: true, run: () => { runner.result = null; state.go(GameState.FLYING); } });
       buttons.push({ label: 'Back to menu', run: () => leaveToMenu('modes') });
     } else if (res.mode === 'emergency') {
@@ -410,8 +432,9 @@ function boot() {
       buttons.push({ label: 'New scenario', primary: res.success, run: () => { screenEls.emergency.setSeed(1 + Math.floor(Math.random() * 99999)); leaveToMenu('emergency'); } });
       buttons.push({ label: 'Back to menu', run: () => leaveToMenu('modes') });
     } else {
+      if (res.job && res.success) buttons.push({ label: 'More jobs', primary: true, run: () => { leaveToMenu('career'); screenEls.career.select('job:0'); } });
       if (res.success && res.nextUnlocked) buttons.push({ label: 'Next mission', primary: true, run: () => { leaveToMenu(res.mode); screenEls[res.mode].select(res.nextId); } });
-      buttons.push({ label: res.success ? 'Fly it again' : 'Retry', primary: !(res.success && res.nextUnlocked), run: again });
+      buttons.push({ label: res.success ? 'Fly it again' : 'Retry', primary: !(res.success && (res.nextUnlocked || res.job)), run: again });
       buttons.push({ label: res.mode === 'vip' ? 'Escort list' : 'Mission list', run: () => { leaveToMenu(res.mode); if (res.missionId) screenEls[res.mode].select(res.missionId); } });
     }
     debrief.show(res, buttons, saves.active ? `Progress saved · ${saves.active.name} · ${Math.round(saves.active.money).toLocaleString('en-US')} cr` : '');
@@ -419,7 +442,10 @@ function boot() {
     pendingDebrief = true;
     state.go(GameState.PAUSED);
   };
+  runner.on('flash', (f) => flightHud.flash(f));
+  runner.on('gate', ({ hit, index }) => flightHud.hud.audio.gate(hit, Math.min(1, index / Math.max(1, (runner.mode?.gates?.length ?? 20)))));
   runner.on('result', (res) => {
+    if (res.event && res.success) flightHud.hud.audio.fanfare(res.medal);
     if (res.crash) {
       const money = res.total < 0 ? `Repair bill ${Math.abs(res.total).toLocaleString('en-US')} cr.` : '';
       showCrash(res.subtitle, money);
@@ -464,6 +490,8 @@ function boot() {
         break;
       case GameState.LOADING:
         screens.show('loading');
+        { const info = runner.active ? runner.mode : null; const o = selection; const spec = getAircraft(o.aircraftId);
+          loadingScreen.describe({ mapId: o.mapId, kicker: info ? { free: 'Free Flight', career: 'Career', vip: 'VIP Escort', emergency: 'Emergency' }[runner.kind] ?? EVENT_KINDS[runner.kind]?.title : 'Quick Flight', title: info?.title && runner.kind !== 'free' && runner.kind !== 'emergency' ? info.title : MAPS[o.mapId].name, meta: `${spec.name} · ${MAPS[o.mapId].name}${o.hour != null ? ` · ${String(Math.floor(o.hour)).padStart(2, '0')}:${String(Math.round((o.hour % 1) * 60) % 60).padStart(2, '0')}` : ''}` }); }
         loadingScreen.setProgress(0, 'Starting…');
         try {
           await session.start({ ...selection, onProgress: (fraction, label) => loadingScreen.setProgress(fraction, label) });
@@ -480,7 +508,7 @@ function boot() {
         if (runner.active) {
           runner.attach();
           flightHud.setMode({
-            info: () => runner.info(), perks: saves.active?.upgrades ?? [],
+            event: !!EVENT_KINDS[runner.kind], info: () => runner.info(), perks: EVENT_KINDS[runner.kind] ? ['approach', 'gpws'] : saves.active?.upgrades ?? [],
             retryLabel: runner.kind === 'free' ? 'Restart flight' : 'Retry', selectLabel: runner.kind === 'free' ? 'Choose aircraft' : 'Mode menu',
           });
           const info = runner.info();

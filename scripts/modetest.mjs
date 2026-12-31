@@ -621,6 +621,20 @@ function flyLeg(session, runner, destAirport, destEndId, { maxT = 1500 } = {}) {
   ok(airportAt(map, 0, 0) === null || true, 'airportAt open country');
 }
 
+// -- The job board: every job can be flown in the pilot's own aircraft, pays, and is the same when looked up again.
+{
+  const { boardJobs, jobById, BOARD_SIZE } = await import('../src/modes/board.js'); const { rankOf, RANKS } = await import('../src/progress/rank.js'); const { VipRequests } = await import('../src/modes/vip.js');
+  const save = newSave('Board'); save.aircraft = ['cessna172', 'caravan', 'kingair', 'narrowbody', 'concorde', 'fighter', 'osprey', 'jumbo', 'x15']; let bad = 0; let short = 0; let n = 0;
+  for (let b = 0; b < 60; b++) {
+    save.career.board = b; const jobs = boardJobs(save); if (jobs.length !== BOARD_SIZE || new Set(jobs.map((j) => j.id)).size !== jobs.length) short++;
+    for (const j of jobs) { n++; const r = resolveMission(jobById(j.id)); const len = Math.max(...r.toAirport.runways.map((x) => x.length)); if (r.from !== j.from || r.to !== j.to || !(r.base >= 500) || len < r.spec.minRunway || j.aircraft === 'x15') bad++; }
+  }
+  ok(!bad, `${n} generated jobs are sound (${bad} bad)`); ok(!short, 'the board is always full, with no job twice');
+  ok(rankOf(newSave('New')).name === RANKS[0][1], 'a new pilot starts at the first rank'); save.stats.landings = 200; ok(rankOf(save).level > 3, `200 landings: ${rankOf(save).name}`);
+  const flashes = []; const mode = { def: { id: 'v01', toAirport: { x: 40000, z: 0 } }, comfort: { value: 80 }, runner: { emit: (k, f) => flashes.push(f.text) } }; const q = new VipRequests(mode); const tel = { onGround: false, aglFt: 5000, altitudeFt: 6000, bank: 0, nz: 1 }; const m = { pos: { x: 0, z: 0 } };
+  for (let i = 0; i < 6000; i++) { if (q.active?.start && q.active.need === 1) tel.altitudeFt = q.active.ref + 50; tel.bank = q.active?.text.includes('left turn') ? -20 : 0; q.update(0.1, tel, m); } ok(q.done.length === 3, `three requests met: ${q.done.length}`);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);
 void FPM; void KT;

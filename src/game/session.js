@@ -16,6 +16,7 @@ import { computeApproach } from './approachGuide.js';
 import { LandingRecorder } from './landingReport.js';
 import { PilotG } from './pilotG.js';
 import { Replay } from './replay.js';
+import { CourseView } from '../scene/courseView.js';
 import { LandingAids } from '../scene/landingAids.js';
 import { fleetReady } from '../traffic/fleet.js';
 import { findRunwayEnd, startPoint } from './startPoints.js';
@@ -189,6 +190,12 @@ export class FlightSession {
     this.atc.start(this.model, this.airport, this.endId, startMode === 'custom' ? 'air' : startMode, this.systems.atc);
   }
 
+  /** Show the gates of a race (and the ghost of the best run), or null to clear them. */
+  setCourse(course) {
+    this.courseView?.dispose(); this.courseView = null; this.course = course;
+    if (course && this.view) this.courseView = new CourseView(this.flightScene.scene, course, this.view);
+  }
+
   restart() {
     if (this.model) this.place(this.startMode);
   }
@@ -248,6 +255,7 @@ export class FlightSession {
     this.fxEvents = this.controls.fxQueue.splice(0);
     for (const e of this.fxEvents) { this.onSpecial?.(e); this.replay.event('fx', e); }
     this.aids.update(this.model, this.guide, this.settings, this.flightScene.env.night);
+    if (this.courseView) { const c = this.course.state(); this.courseView.update(dt, c.index, this.flightScene.camera, this.flightScene.env.night, c.ghost); }
     if (this.crashFx?.active) this.cameras.crashTarget.copy(this.crashFx.focus);
     this.cameras.update(frameDt, this.view.root.position, this.view.root.quaternion, this.controls.look, this.#feel(this.paused || !!this.model.crashed));
     this.#pilotG(dt);
@@ -316,7 +324,7 @@ export class FlightSession {
       crash: (e) => { this.beginCrash(); this.onReplaySound?.('crash', e); },
     });
     if (!ok) return false;
-    this.replayFx = []; this.replayKeep = keep; this.controls.blocked = true; this.pilot.reset(); this.flightScene.setPilotVision(0, 0); this.aids.hide();
+    this.replayFx = []; this.replayKeep = keep; this.controls.blocked = true; this.pilot.reset(); this.flightScene.setPilotVision(0, 0); this.aids.hide(); this.courseView?.show(false);
     if (at != null) this.replay.seek(at);
     this.setReplayCamera(camera);
     return true;
@@ -326,7 +334,7 @@ export class FlightSession {
     if (!this.replaying) return;
     this.endCrash();
     this.replay.finish();
-    this.controls.blocked = false; this.fx.reset();
+    this.controls.blocked = false; this.fx.reset(); this.courseView?.show(true);
     this.cameras.setMode(this.replayKeep.mode ?? 'chase'); this.cameras.applyLens(); this.cameras.initialised = false;
     if (!wreck) return;
     this.view.update(this.model, 1, 0, this.clock);
@@ -389,6 +397,7 @@ export class FlightSession {
   }
 
   dispose() {
+    this.setCourse(null);
     this.atc?.dispose();
     this.voice?.cancel();
     this.crashFx?.dispose();

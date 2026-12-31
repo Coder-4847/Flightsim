@@ -3,6 +3,10 @@ import { ContractMode } from './contract.js';
 import { modeMultiplier } from './economy.js';
 import { EmergencyMode } from './emergency.js';
 import { FreeFlightMode } from './freeflight.js';
+import { LandingMode } from './landingChallenge.js';
+import { RaceMode } from './race.js';
+import { SchoolMode } from './school.js';
+import { SpeedRunMode } from './speedRun.js';
 import { FlightTracker } from './tracker.js';
 
 // Ties a game mode (Free Flight, Career, Emergency, VIP Escort) to the running flight session:
@@ -11,7 +15,7 @@ import { FlightTracker } from './tracker.js';
 //
 // Lifecycle: prepare(plan) -> session.start(runner.startOptions) -> attach() -> update(dt) ...
 
-const MODES = { free: FreeFlightMode, career: ContractMode, vip: ContractMode, emergency: EmergencyMode };
+const MODES = { free: FreeFlightMode, career: ContractMode, vip: ContractMode, emergency: EmergencyMode, race: RaceMode, landing: LandingMode, speed: SpeedRunMode, school: SchoolMode };
 
 export class ModeRunner extends Emitter {
   constructor({ session, saves, settings }) {
@@ -51,6 +55,7 @@ export class ModeRunner extends Emitter {
         this.emit(type, payload);
       });
     }
+    session.setCourse?.(null);
     this.mode.begin();
     this.emit('begin', this.mode);
   }
@@ -65,6 +70,8 @@ export class ModeRunner extends Emitter {
   /** Physics-rate update. */
   update(dt) {
     if (!this.mode || !this.tracker || this.result) return;
+    this.mode.step?.(dt, this.session.model);
+    if (this.result) return;
     this.tracker.update(dt);
     this.acc += dt;
     if (this.acc >= 0.1) {
@@ -79,6 +86,12 @@ export class ModeRunner extends Emitter {
     if (!this.mode || !this.tracker) return;
     for (const e of events) this.tracker.onEvent(e);
   }
+
+  /** The landing recorder finished a report (stopped, or back in the air). */
+  onLanding(report) { if (this.mode && !this.result) this.mode.onLanding?.(report); }
+
+  /** What the race banner and the marker in the picture show, or null. */
+  hud() { return this.mode && !this.result ? this.mode.hud?.() ?? null : null; }
 
   info() {
     return this.mode ? this.mode.info() : null;

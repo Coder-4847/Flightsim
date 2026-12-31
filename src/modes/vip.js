@@ -109,3 +109,26 @@ export class ComfortMeter {
     return hit;
   }
 }
+
+const REQUESTS = [
+  { text: 'Keep the wings within 10° for half a minute', need: 30, ok: (t) => Math.abs(t.bank) < 10, time: 100 },
+  { text: 'Climb a little for the view: 1,000 ft higher', start: (t) => t.altitudeFt + 1000, ok: (t, a) => t.altitudeFt > a, need: 1, time: 150 },
+  { text: 'Hold this height while lunch is served', start: (t) => t.altitudeFt, ok: (t, a) => Math.abs(t.altitudeFt - a) < 200, need: 40, time: 120 },
+  { text: 'No more than 1.1 g for half a minute, please', need: 30, ok: (t) => Math.abs(t.nz - 1) < 0.12, time: 110 },
+  { text: 'A gentle left turn to see the ground: bank 15° to 30°', need: 8, ok: (t) => t.bank < -14 && t.bank > -31, time: 110 },
+];
+
+/** Now and then the passenger asks for something. Done in time it earns a tip; nothing is lost otherwise. */
+export class VipRequests {
+  constructor(mode) { this.mode = mode; this.done = []; this.active = null; this.wait = 45; this.n = [...mode.def.id].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % REQUESTS.length; this.asked = 0; }
+
+  update(dt, t, m) {
+    const r = this.mode.runner; const d = this.mode.def.toAirport; if (t.onGround) return;
+    if (!this.active) {
+      if (this.asked >= 3 || Math.hypot(m.pos.x - d.x, m.pos.z - d.z) < 11000 || t.aglFt < 900) return; this.wait -= dt; if (this.wait > 0) return;
+      const q = REQUESTS[(this.n + this.asked++) % REQUESTS.length]; this.active = { ...q, left: q.time, held: 0, ref: q.start?.(t) }; r.emit('flash', { text: 'A request', tone: 'info', sub: q.text }); return;
+    }
+    const q = this.active; q.left -= dt; q.held = q.ok(t, q.ref) ? q.held + dt : 0;
+    if (q.held >= q.need) { this.done.push(q.text); this.active = null; this.wait = 50; this.mode.comfort.value = Math.min(100, this.mode.comfort.value + 6); r.emit('flash', { text: 'Thank you, captain', tone: 'good', sub: 'A tip is on its way' }); } else if (q.left <= 0) { this.active = null; this.wait = 50; }
+  }
+}

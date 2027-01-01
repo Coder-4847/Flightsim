@@ -79,8 +79,11 @@ export function departureRoute(airport, endId, standIndex = 0) {
   return { points: [{ x: stand.park.x, z: stand.park.z }, hold], hold, entry, heading: end.heading, runway, end };
 }
 
-/** Taxi route from a runway exit to a stand, for arrivals that landed on `endId`. */
-export function arrivalRoute(airport, endId, standIndex = 0, touchdownAlong = 350) {
+/**
+ * Taxi route from a runway exit to a stand, for arrivals that landed on `endId`. `stop` is the landing roll the
+ * aircraft needs: the first exit beyond it is used, or the far end of the runway when every exit comes too early.
+ */
+export function arrivalRoute(airport, endId, standIndex = 0, touchdownAlong = 350, stop = 650) {
   const layout = layoutAirport(airport);
   const { graph } = layout;
   const ap = approachFor(airport, endId);
@@ -98,7 +101,9 @@ export function arrivalRoute(airport, endId, standIndex = 0, touchdownAlong = 35
     cands.push({ idx, along: loc.along });
   }
   cands.sort((p, q) => p.along - q.along);
-  const pick = cands.find((c) => c.along - touchdownAlong > 650) ?? cands[cands.length - 1];
+  const farIdx = graph.keys.get(`entry:${runway.ends.find((e) => e !== end).id}`);
+  const far = farIdx == null ? null : { idx: farIdx, along: ap.local(graph.nodes[farIdx].x, graph.nodes[farIdx].z).along };
+  const pick = cands.find((c) => c.along - touchdownAlong > stop) ?? (far && far.along > touchdownAlong + 120 ? far : cands[cands.length - 1]);
   const route = pick && stand.node != null ? graph.path(pick.idx, stand.node) : null;
   if (route && route.length > 1) {
     // leave the runway by a straight chord to the first point clear of its edge, so "vacated" means off the pavement

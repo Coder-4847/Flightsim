@@ -1,17 +1,17 @@
 import { getAircraft } from '../aircraft/index.js';
 import { createTrafficModel } from '../traffic/fleet.js';
 import { Rng } from '../util/random.js';
-import { layoutAirport } from '../world/airportLayout.js';
-import { approachFor, arrivalRoute, departureRoute, dirOf, headingOf } from './geometry.js';
+import { approachFor, arrivalRoute, departureRoute, dirOf } from './geometry.js';
+import {
+  KT, PathFollower, TAXI_SPEED, TURN_IN, bodyPitch, easedSlope, exitSpeed, follow, glideTan, lineupPath, pushbackPaths, takeoffRoll, touchdownPoint, trafficPerf, wheelHeight,
+} from '../traffic/motion.js';
+import { layoutAirport, standPlacement } from '../world/airportLayout.js';
 
 // AI aircraft that use the airport the player is at: departures taxi out from parked stands, wait
 // for takeoff clearance and climb away; arrivals fly the final approach, land, vacate and taxi in.
 // They are scripted (no flight model) but obey the same runway rules as the player, so the tower
 // has real conflicts to manage.
 
-const TAN3 = Math.tan((3 * Math.PI) / 180);
-const KT = 0.514444;
-const TAXI_SPEED = 9;
 const AIRLINES = ['Skyline', 'Northwind', 'Coastal', 'Summit', 'Meridian Air', 'Pioneer'];
 
 const POOLS = {
@@ -29,55 +29,6 @@ export const DENSITY = {
   busy: { arrivals: 135, departures: 100, max: 8 },
 };
 
-/** Moves along a polyline at a given speed; reports position and heading. */
-class PathFollower {
-  constructor(points) {
-    this.pts = points;
-    this.seg = 0;
-    this.t = 0;
-    this.done = points.length < 2;
-    this.heading = points.length > 1 ? headingOf(points[1].x - points[0].x, points[1].z - points[0].z) : 0;
-    this.x = points[0].x;
-    this.z = points[0].z;
-  }
-
-  remaining() {
-    if (this.done) return 0;
-    let r = Math.hypot(this.pts[this.seg + 1].x - this.x, this.pts[this.seg + 1].z - this.z);
-    for (let i = this.seg + 1; i < this.pts.length - 1; i++) r += Math.hypot(this.pts[i + 1].x - this.pts[i].x, this.pts[i + 1].z - this.pts[i].z);
-    return r;
-  }
-
-  advance(distance) {
-    let left = distance;
-    while (left > 0 && !this.done) {
-      const a = this.pts[this.seg];
-      const b = this.pts[this.seg + 1];
-      const segLen = Math.hypot(b.x - a.x, b.z - a.z) || 1e-6;
-      const rest = segLen * (1 - this.t);
-      const target = headingOf(b.x - a.x, b.z - a.z);
-      let diff = ((target - this.heading + 540) % 360) - 180;
-      diff = Math.max(-1, Math.min(1, diff / 25));
-      this.heading = (this.heading + diff * Math.min(1, distance / 6) * 25 + 360) % 360;
-      if (left >= rest) {
-        left -= rest;
-        this.seg++;
-        this.t = 0;
-        if (this.seg >= this.pts.length - 1) { this.done = true; this.x = b.x; this.z = b.z; break; }
-      } else {
-        this.t += left / segLen;
-        left = 0;
-      }
-      if (!this.done) {
-        const p = this.pts[this.seg];
-        const q = this.pts[this.seg + 1];
-        this.x = p.x + (q.x - p.x) * this.t;
-        this.z = p.z + (q.z - p.z) * this.t;
-      }
-    }
-  }
-}
-
 let flightNumber = 100;
 
 class AiPlane {
@@ -94,6 +45,7 @@ class AiPlane {
     this.pos = { x: 0, y: 0, z: 0 };
     this.heading = 0;
     this.pitch = 0;
+    this.perf = trafficPerf(this.spec);
     this.gearUp = false;
     this.root = null;
     this.path = null;
@@ -110,7 +62,7 @@ class AiPlane {
 
   setModel(gearUp) {
     const old = this.root;
-    const { root } = createTrafficModel(this.id, this.variant, { gearUp });
+    const { root } = this.ops.model(this.id, this.variant, { gearUp });
     root.rotation.order = 'YZX';
     this.ops.scene.add(root);
     if (old) this.ops.scene.remove(old);
@@ -119,7 +71,11 @@ class AiPlane {
     this.#sync();
   }
 
-  get gearHeight() { return -this.spec.gear.mainLeft.y - 0.1; }
+  /** Height of the aircraft origin with the wheels on the runway (the nose may be raised). */
+  get gearHeight() { return wheelHeight(this.spec, this.pitch); }
+
+  /** Put the wheels `height` metres above the airport. */
+  #height(height) { this.pos.y = this.ops.airport.elevation + this.gearHeight + height; }
 
   #sync() {
     if (!this.root) return;
@@ -132,6 +88,8 @@ class AiPlane {
     this.heading = heading;
     this.#sync();
   }
+
+  #taxi(top, path, dt) { this.speed = Math.min(Math.max(path.limit(top), this.speed - 2 * dt), this.speed + 0.8 * dt); }
 
   setState(state) { this.state = state; this.stateTime = 0; }
 
@@ -152,11 +110,17 @@ class AiPlane {
     const ops = this.ops;
     const ap = ops.approach;
     switch (this.state) {
+      case 'pushback':
+        this.speed = Math.min(this.speed + 0.3 * dt + 0.005, this.path.limit(1.8));
+        this.path.advance(this.speed * dt);
+        this.pos.x = this.path.x; this.pos.z = this.path.z; this.heading = (this.path.heading + 180) % 360;
+        this.#height(0);
+        if (this.path.done) { this.path = new PathFollower(this.outPath); this.path.heading = this.heading; this.speed = 0; this.setState('taxi_out'); }
+        break;
       case 'taxi_out': {
-        const rem = this.path.remaining();
-        const v = Math.min(TAXI_SPEED, 3 + rem * 0.15);
-        this.speed = v;
-        this.path.advance(v * dt);
+        if (this.stateTime < 6 && this.pushed) break; // the tug leaves
+        this.#taxi(TAXI_SPEED, this.path, dt);
+        this.path.advance(this.speed * dt);
         this.pos.x = this.path.x; this.pos.z = this.path.z; this.heading = this.path.heading;
         if (this.path.done) { this.setState('hold'); this.speed = 0; }
         break;
@@ -165,120 +129,105 @@ class AiPlane {
         this.speed = 0;
         break;
       case 'lineup': {
-        const dep = ops.depRoute;
-        const dx = dep.entry.x - this.pos.x; const dz = dep.entry.z - this.pos.z;
-        const dist = Math.hypot(dx, dz);
-        this.speed = Math.min(6, 2 + dist * 0.2);
-        const step = Math.min(dist, this.speed * dt);
-        if (dist > 0.5) { this.pos.x += (dx / dist) * step; this.pos.z += (dz / dist) * step; }
-        const target = ops.activeEnd.heading;
-        let diff = ((target - this.heading + 540) % 360) - 180;
-        this.heading = (this.heading + Math.sign(diff) * Math.min(Math.abs(diff), 30 * dt) + 360) % 360;
-        if (dist < 1 && Math.abs(diff) < 3) { this.setState('roll'); this.rollStart = { x: this.pos.x, z: this.pos.z }; this.heading = target; this.cleared = true; }
+        const end = ops.activeEnd;
+        if (!this.stateTime || !this.linePath) {
+          this.linePath = new PathFollower(lineupPath(this.pos, this.depRoute.entry, dirOf(end.heading)));
+          this.linePath.heading = this.heading;
+        }
+        this.#taxi(7, this.linePath, dt);
+        this.linePath.advance(this.speed * dt);
+        this.pos.x = this.linePath.x; this.pos.z = this.linePath.z; this.heading = this.linePath.heading;
+        if (this.linePath.done) {
+          const ap = approachFor(ops.airport, end.id); const l = ap.local(this.pos.x, this.pos.z);
+          this.dep = { dir: ap.dir, heading: end.heading };
+          this.rollDist = takeoffRoll(this.spec, ap.length - l.along);
+          this.run = 0; this.setState('roll'); this.cleared = true;
+        }
         break;
       }
-      case 'roll': {
-        const d = dirOf(ops.activeEnd.heading);
-        const spec = this.spec;
-        const vLift = spec.speeds.vr * KT * 1.04;
-        const rollDist = Math.min(spec.minRunway * 0.5, 2400);
-        const accel = (vLift * vLift) / (2 * rollDist);
-        this.speed += accel * dt;
-        this.pos.x += d.x * this.speed * dt;
-        this.pos.z += d.z * this.speed * dt;
-        if (this.speed >= vLift) { this.setState('climb'); this.climbSpeed = this.speed; }
-        else this.pitch = this.speed > vLift * 0.9 ? 0.05 : 0;
-        break;
-      }
+      case 'roll':
       case 'climb': {
-        const d = dirOf(ops.activeEnd.heading);
-        const spec = this.spec;
-        const fpm = this.heavy ? 1900 : spec.mass.ref > 15000 ? 2600 : spec.class === 'Fighter' ? 9000 : 900;
-        const vy = fpm * 0.00508;
-        const target = spec.speeds.vy * KT;
-        this.speed += Math.max(-1, Math.min(1.2, (target - this.speed) * 0.2)) * dt;
-        this.pitch = Math.min(0.2, Math.atan2(vy, Math.max(this.speed, 30)));
-        this.pos.x += d.x * this.speed * dt;
-        this.pos.z += d.z * this.speed * dt;
-        this.pos.y += vy * dt;
-        if (!this.gearUp && this.pos.y - ops.airport.elevation > 25) this.setModel(true);
+        const { perf } = this; const { dir, heading } = this.dep;
+        if (this.state === 'roll') this.speed += (perf.vLift ** 2 / (2 * this.rollDist)) * Math.min(1, 0.3 + this.stateTime * 0.35) * dt;
+        else this.speed += Math.min(0.7, Math.max(0, (this.spec.speeds.vy * KT - this.speed) * 0.2)) * dt;
+        this.run += this.speed * dt;
+        this.pos.x += dir.x * this.speed * dt; this.pos.z += dir.z * this.speed * dt;
+        this.heading += (((heading - this.heading + 540) % 360) - 180) * (1 - Math.exp(-dt));
+        // The nose comes up just before lift-off, then the climb builds up over a few seconds.
+        const before = this.air ?? 0;
+        if (this.state === 'climb') this.air = easedSlope(this.run - this.liftRun, perf.climb, perf.round);
+        const slope = this.state === 'climb' ? (this.air - before) / Math.max(0.01, this.speed * dt) : 0;
+        const up = this.state === 'climb' ? bodyPitch(slope, this.speed, perf) : this.speed > perf.vLift * 0.93 ? 0.11 : 0;
+        this.pitch = follow(this.pitch, up, dt, 1.1);
+        this.#height(this.air ?? 0);
+        if (this.state === 'roll' && this.speed >= perf.vLift) { this.liftRun = this.run; this.air = 0; this.setState('climb'); }
+        if (!this.gearUp && (this.air ?? 0) > 40) this.setModel(true);
         if (Math.hypot(this.pos.x - ops.airport.x, this.pos.z - ops.airport.z) > 18000) this.dispose();
         break;
       }
       case 'final': {
-        const toThr = ap.local(this.pos.x, this.pos.z);
-        this.distToThreshold = -toThr.along;
-        const d = this.distToThreshold;
-        const vapp = this.spec.speeds.vapp * KT;
-        const v = vapp + Math.min(1, Math.max(0, (d - 3500) / 6000)) * 45 * KT;
+        const { perf } = this;
+        const d = Math.max(0, this.distToThreshold);
+        const v = d < 300 ? perf.vTouch : perf.vApp + Math.min(1, Math.max(0, (d - 3500) / 6000)) * 45 * KT;
         this.speed += Math.max(-1.5, Math.min(1.5, (v - this.speed) * 0.3)) * dt;
-        const dirv = ap.dir;
-        this.pos.x += dirv.x * this.speed * dt;
-        this.pos.z += dirv.z * this.speed * dt;
-        // Stay on the localiser and glidepath, flaring in the last 12 m.
-        const local = ap.local(this.pos.x, this.pos.z);
-        const h = Math.max(0, -local.along) * TAN3 + 8;
-        const flareH = Math.max(0, Math.min(h, 8 + (local.along > -150 ? (local.along + 150) * -0.04 : 0)));
-        this.pos.y = ops.airport.elevation + this.gearHeight + (local.along > -150 ? Math.max(0, 8 * (1 - (local.along + 150) / 450)) : h);
-        void flareH;
-        this.pitch = 0.05;
-        if (local.along > 200 || this.pos.y <= ops.airport.elevation + this.gearHeight + 0.05) {
-          this.pos.y = ops.airport.elevation + this.gearHeight;
-          this.touchdownAlong = Math.max(80, local.along);
+        this.pos.x += ap.dir.x * this.speed * dt;
+        this.pos.z += ap.dir.z * this.speed * dt;
+        // Down the glidepath to the touchdown point, with the flare easing the descent to nothing.
+        const { along } = ap.local(this.pos.x, this.pos.z);
+        this.distToThreshold = -along;
+        const left = ops.touchAlong - along; const tan = glideTan(ap.length);
+        const slope = -tan * Math.min(1, Math.max(0, left) / perf.round);
+        this.pitch = follow(this.pitch, left < perf.round ? 0.085 : bodyPitch(slope, this.speed, perf), dt, 1.2);
+        this.#height(easedSlope(left, tan, perf.round));
+        if (left <= 0) {
+          this.touchdownAlong = along;
           this.setState('rollout');
-          this.pitch = 0.02;
-          const route = arrivalRoute(ops.airport, ap.end.id, this.standIndex, this.touchdownAlong);
-          this.route = route;
+          this.route = arrivalRoute(ops.airport, ap.end.id, this.standIndex, along, this.speed ** 2 / 4.4);
           ops.onAiEvent?.({ type: 'landed', plane: this });
-        }
-        if (this.goAround) this.setState('goaround');
+        } else if (this.goAround) { this.vy = slope * this.speed; this.setState('goaround'); }
         break;
       }
       case 'goaround': {
-        const dirv = ap.dir;
-        this.speed = Math.max(this.speed, this.spec.speeds.vapp * KT);
-        this.pitch = 0.17;
-        this.pos.x += dirv.x * this.speed * dt;
-        this.pos.z += dirv.z * this.speed * dt;
-        this.pos.y += 8 * dt;
-        if (!this.gearUp && this.stateTime > 3) this.setModel(true);
-        if (this.stateTime > 70) this.dispose();
+        // Power up, level off, then climb away.
+        this.speed += Math.max(-1, Math.min(1, this.perf.vApp * 1.15 - this.speed)) * dt;
+        this.vy = Math.min(this.speed * this.perf.climb, this.vy + 1.6 * dt);
+        this.pitch = follow(this.pitch, bodyPitch(this.vy / this.speed, this.speed, this.perf), dt, 1.2);
+        this.pos.x += ap.dir.x * this.speed * dt;
+        this.pos.z += ap.dir.z * this.speed * dt;
+        this.pos.y = Math.max(ops.airport.elevation + this.gearHeight, this.pos.y + this.vy * dt);
+        if (!this.gearUp && this.vy > 2) this.setModel(true);
+        if (this.stateTime > 150) this.dispose();
         break;
       }
       case 'rollout': {
-        const dirv = ap.dir;
         const first = this.route.points[0];
-        const dist = Math.hypot(first.x - this.pos.x, first.z - this.pos.z);
+        const togo = ap.local(first.x, first.z).along - TURN_IN - ap.local(this.pos.x, this.pos.z).along;
         // Brake along a profile that reaches taxi speed at the exit point.
-        const profile = Math.sqrt(144 + 2 * 2.6 * Math.max(0, dist - 15));
-        this.speed = Math.max(12, Math.min(this.speed - 1.6 * dt, profile));
-        this.pos.y = ops.airport.elevation + this.gearHeight;
-        this.pitch = 0;
-        const toX = first.x - this.pos.x; const toZ = first.z - this.pos.z;
-        if (dist > 20) {
-          const tx = dirv.x; const tz = dirv.z;
-          // Run down the centreline toward the exit point.
-          const l = ap.local(this.pos.x, this.pos.z);
-          const steer = -l.lateral * 0.02;
-          this.pos.x += (tx + -tz * steer) * this.speed * dt;
-          this.pos.z += (tz + tx * steer) * this.speed * dt;
-          this.heading = ap.heading;
-        } else {
-          this.path = new PathFollower(this.route.points);
+        const off = exitSpeed(this.route.points, ap.heading);
+        const need = (this.speed ** 2 - off ** 2) / (2 * Math.max(8, togo - 15));
+        if (this.speed > off) this.speed = Math.max(off, this.speed - Math.max(this.speed > 14 ? 1.5 : 0, need > 1.9 ? need : 0) * dt);
+        this.pitch = this.stateTime < 1.5 ? this.pitch : follow(this.pitch, 0, dt, 1.3);
+        this.#height(0);
+        const step = Math.min(this.speed * dt, Math.max(0, togo));
+        this.pos.x += ap.dir.x * step; this.pos.z += ap.dir.z * step;
+        this.heading = ap.heading;
+        if (togo <= step + 0.01) {
+          const points = [{ x: this.pos.x, z: this.pos.z }, ...this.route.points];
+          const p = standPlacement(ops.airport.layout.stands[this.standIndex], this.spec);
+          points[points.length - 1] = { x: p.x, z: p.z };
+          this.path = new PathFollower(points);
           this.path.heading = this.heading;
           this.setState('exit');
         }
-        void toX; void toZ;
         break;
       }
       case 'exit':
       case 'taxi_in': {
-        const rem = this.path.remaining();
-        const v = Math.min(TAXI_SPEED, 2.5 + rem * 0.12);
-        this.speed = v;
-        this.path.advance(v * dt);
+        this.#taxi(TAXI_SPEED, this.path, dt);
+        this.path.advance(this.speed * dt);
         this.pos.x = this.path.x; this.pos.z = this.path.z; this.heading = this.path.heading;
-        if (this.state === 'exit' && this.path.seg >= 1) { ops.onAiEvent?.({ type: 'vacated', plane: this }); this.setState('taxi_in'); }
+        this.pitch = follow(this.pitch, 0, dt, 1); this.#height(0);
+        if (this.state === 'exit' && Math.abs(ap.local(this.pos.x, this.pos.z).lateral) > ap.runway.width / 2 + this.spec.geometry.length * 0.4) { ops.onAiEvent?.({ type: 'vacated', plane: this }); this.setState('taxi_in'); }
         if (this.path.done) { this.setState('parked'); this.speed = 0; }
         break;
       }
@@ -294,10 +243,11 @@ class AiPlane {
 
 export class AirportOps {
   /**
-   * @param o {scene, airport, group (airport group with userData.parked), density, seed}
+   * @param o {scene, airport, group (airport group with userData.parked), density, seed, ambient (AirTraffic), model (a stand-in for createTrafficModel in tests)}
    */
   constructor(o) {
     this.scene = o.scene;
+    this.model = o.model ?? createTrafficModel;
     this.airport = o.airport;
     layoutAirport(o.airport);
     this.group = o.group;
@@ -313,6 +263,7 @@ export class AirportOps {
     this.runwayOccupied = null; // plane or 'player'
     this.onAiEvent = null;
     this.pool = POOLS[o.airport.cls] ?? POOLS.small;
+    this.ambient = o.ambient ?? null; // the free-flying traffic (AirTraffic), which may still be finishing a landing here
   }
 
   /** Choose the runway end in use (the traffic and tower both follow it). */
@@ -320,6 +271,7 @@ export class AirportOps {
     if (this.activeEnd?.id === endId) return;
     this.approach = approachFor(this.airport, endId);
     this.activeEnd = this.approach.end;
+    this.touchAlong = touchdownPoint(this.approach.length);
     // Stands are matched to the route when a plane is created.
   }
 
@@ -331,7 +283,7 @@ export class AirportOps {
       const options = parked.filter((e) => e.root.visible && !busy.has(e.stand));
       return options.length ? this.rng.pick(options) : null;
     }
-    const taken = new Set([...busy, ...parked.filter((e) => e.root.visible).map((e) => e.stand)]);
+    const taken = new Set([...busy, ...(this.ambient?.standsAt(this.airport) ?? []), ...parked.filter((e) => e.root.visible).map((e) => e.stand)]);
     const free = stands.map((_, i) => i).filter((i) => !taken.has(i));
     return free.length ? { stand: this.rng.pick(free) } : null;
   }
@@ -344,10 +296,13 @@ export class AirportOps {
     plane.parkedEntry = entry;
     const route = departureRoute(this.airport, this.activeEnd.id, entry.stand);
     plane.depRoute = route;
-    plane.path = new PathFollower(route.points);
+    const spot = standPlacement(this.airport.layout.stands[entry.stand], plane.spec);
+    const push = pushbackPaths([{ x: spot.x, z: spot.z }, ...route.points.slice(1)], plane.spec.geometry.length * 0.9);
+    plane.outPath = push.out; plane.pushed = !!push.back;
+    plane.path = new PathFollower(push.back ?? push.out);
     plane.setModel(false);
-    plane.place(route.points[0].x, route.points[0].z, entry.root.rotation.y != null ? plane.path.heading : 0);
-    plane.setState('taxi_out');
+    plane.place(spot.x, spot.z, spot.heading);
+    plane.setState(push.back ? 'pushback' : 'taxi_out');
     this.planes.push(plane);
     return plane;
   }
@@ -361,7 +316,8 @@ export class AirportOps {
     if (plane.spec.minRunway > this.approach.length) return null;
     const p = this.approach.before(startDistance, 0);
     plane.setModel(false);
-    plane.place(p.x, p.z, this.approach.heading, startDistance * TAN3);
+    plane.pitch = 0.04;
+    plane.place(p.x, p.z, this.approach.heading, easedSlope(startDistance + this.touchAlong, glideTan(this.approach.length), plane.perf.round));
     plane.speed = plane.spec.speeds.vapp * KT + 40 * KT;
     plane.distToThreshold = startDistance;
     plane.setState('final');
@@ -377,16 +333,21 @@ export class AirportOps {
   /** Seconds until the next arrival (AI) reaches the threshold. */
   nextArrivalEta() {
     const list = this.arrivalsOnFinal();
-    return list.length ? list[0].etaToThreshold() : Infinity;
+    return Math.min(list.length ? list[0].etaToThreshold() : Infinity, this.ambient?.arrivalEta(this.airport) ?? Infinity);
   }
 
   waitingDeparture() {
     return this.planes.find((p) => !p.gone && p.role === 'departure' && p.state === 'hold') ?? null;
   }
 
+  /** The same, counting only the aircraft of this class. */
+  runwayBusyOwn() {
+    return this.planes.some((p) => !p.gone && (['lineup', 'roll', 'rollout'].includes(p.state) || p.state === 'exit'));
+  }
+
   /** Is anything on or about to use the runway? */
   runwayBusy() {
-    return this.planes.some((p) => !p.gone && (['lineup', 'roll', 'rollout'].includes(p.state) || (p.state === 'exit' && p.path.seg < 1)));
+    return this.runwayBusyOwn() || !!this.ambient?.onRunway(this.airport);
   }
 
   releaseDeparture(plane) {
@@ -430,7 +391,7 @@ export class AirportOps {
     }
     // Arrivals go around if the runway is blocked when they are about to land.
     for (const p of this.arrivalsOnFinal()) {
-      if (p.distToThreshold < 1600 && !p.goAround && (this.playerBlockingRunway || this.planes.some((q) => q !== p && ['lineup', 'roll'].includes(q.state)))) {
+      if (p.distToThreshold < 1600 && !p.goAround && (this.playerBlockingRunway || this.ambient?.onRunway(this.airport) || this.planes.some((q) => q !== p && ['lineup', 'roll'].includes(q.state)))) {
         p.goAround = true;
         this.onAiEvent?.({ type: 'goaround', plane: p });
       }

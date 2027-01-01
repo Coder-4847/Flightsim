@@ -6,7 +6,9 @@ Live build: https://coder-4847.github.io/Flightsim/
 
 Project status, decisions and the file map live in [`memory.md`](memory.md).
 
-Version 1.8.0. New in this version: the dashboard is now one low panel across the whole bottom edge of the screen (under a fifth of its height, half of what it was), rearranged for each of the 24 aircraft with every switch, lever and gauge still on it.
+Version 1.8.1. New in this version: other aircraft now fly properly from runway to runway: a real take-off run and climb, banked turns, a steady approach with a flare, a landing roll, then taxiing to a stand and leaving again later.
+
+From 1.8.0: the dashboard is now one low panel across the whole bottom edge of the screen (under a fifth of its height, half of what it was), rearranged for each of the 24 aircraft with every switch, lever and gauge still on it.
 
 From 1.6.0: a new interface from start to finish (menus with pictures from the game, slim HUD or full dashboard (F10), results with medals), four new modes (9 races through rings, gorges and cities against your own ghost; 12 landing challenges; 8 speed runs up to Mach 10; a flight school with 9 lessons), a daily challenge, pilot ranks, an endless career job board, VIP requests, and emergencies that point to the best runway.
 
@@ -25,6 +27,7 @@ node scripts/damagetest.mjs      # landing gear, belly landings, crashes: what b
 node foundry/bake.mjs jumbo     # rebuild one aircraft model into public/airframes
 node scripts/modetest.mjs       # economy, saves, aircraft upgrades, missions, VIP, seeded emergencies and full mode flows
 node scripts/eventtest.mjs race  # a test pilot completes every race (also: landing, speed, school; add an id for one)
+node scripts/traffictest.mjs    # other aircraft: smooth flights, landings on runways, terrain clearance (or pass a map)
 node scripts/tuningtest.mjs     # every aircraft stock vs fully upgraded (take-off, climb, top speed, roll, brakes)
 ```
 

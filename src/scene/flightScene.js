@@ -97,7 +97,7 @@ export class FlightScene {
     this.terrain = new Terrain(map, this.terrainMaterial, this.scene, { pool, ...(TERRAIN[g.terrain] ?? TERRAIN.medium) });
     this.airports = new AirportManager(this.scene, map, this.env, this.terrainMaterial);
     this.scenery = new Scenery(this.scene, map, createZones(map), this.terrain, this.env, { weather: this.weather, pool, renderer: this.renderer, ground: texture.ground, trees: this.#treeRange(), life: this.#lifeOptions() });
-    this.airTraffic = new AirTraffic(this.scene, map, g.airTraffic ?? 8);
+    this.airTraffic = new AirTraffic(this.scene, map, g.airTraffic ?? 8, { built: (code) => this.airports?.built.get(code) });
     this.#applyWorld();
     const cam = spawn ?? { x: 0, y: 500, z: 0 };
     await this.terrain.prepare(cam, (f) => onProgress(0.35 + f * 0.3, 'Building terrain'));
@@ -249,7 +249,7 @@ export class FlightScene {
     this.terrain?.update(cameraPosition);
     this.airports?.update(cameraPosition, wind ?? ZERO_WIND, dt);
     this.scenery?.update(dt, cameraPosition, wind ?? ZERO_WIND);
-    this.airTraffic?.update(dt);
+    this.airTraffic?.update(dt, wind ?? ZERO_WIND);
     if (this.terrainMaterial) {
       const u = this.terrainMaterial.userData.uniforms;
       u.uNight.value = this.env.night;

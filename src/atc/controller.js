@@ -112,7 +112,7 @@ export class AtcController extends Emitter {
     const group = scene.airports?.built.get(airport.code) ?? null;
     this.ops?.dispose();
     this.ops = new AirportOps({
-      scene: scene.scene, airport, group, density: this.settings.get('atcTraffic'), seed: airport.x ^ airport.z,
+      scene: scene.scene, airport, group, density: this.settings.get('atcTraffic'), seed: airport.x ^ airport.z, ambient: scene.airTraffic,
     });
     this.opsAirport = airport;
     this.ops.setActiveEnd(endId);
@@ -511,7 +511,7 @@ export class AtcController extends Emitter {
     const scene = this.getFlightScene();
     const me = this.me;
     const targets = [];
-    for (const f of scene?.airTraffic?.flights ?? []) targets.push({ id: `ai${f.root.id}`, x: f.root.position.x, y: f.root.position.y, z: f.root.position.z, tag: f.spec.class === 'Fighter' ? 'fighter' : 'traffic' });
+    for (const f of scene?.airTraffic?.flights ?? []) if (f.state === 'fly') targets.push({ id: `ai${f.root.id}`, x: f.root.position.x, y: f.root.position.y, z: f.root.position.z, tag: f.spec.class === 'Fighter' ? 'fighter' : 'traffic' });
     for (const p of this.ops?.planes ?? []) if (p.root && ['final', 'climb', 'goaround'].includes(p.state)) targets.push({ id: `p${p.callsign}`, x: p.pos.x, y: p.pos.y, z: p.pos.z, tag: 'traffic' });
     for (const tg of targets) {
       const dist = Math.hypot(tg.x - me.x, tg.z - me.z);

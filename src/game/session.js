@@ -265,6 +265,7 @@ export class FlightSession {
     this.flightScene.setNightVision(!!this.model.special.on.nvg && !this.model.crashed);
     if (this.crashFx && !this.paused) { this.crashFx.update(frameDt, this.flightScene.env, this.windAtCamera); if (!this.crashFx.active) this.crashFx.live(Math.min(dt, 0.1), this.view, this.model); }
     this.fx?.update(Math.min(dt, 0.1) * ts, this.model, this.flightScene.env, this.windAtCamera, this.fxEvents);
+    const air = this.flightScene.airTraffic; if (air) { air.player = this.model.pos; air.ops = this.atc?.ops ?? null; }
     this.flightScene.update(dt * ts, this.flightScene.camera.position, this.windAtCamera, this.model.vel);
     this.#lens();
     this.flightScene.render();
@@ -289,7 +290,7 @@ export class FlightSession {
   /** Positions of other aircraft near the player, for the map. */
   collectTraffic() {
     const out = [];
-    for (const f of this.flightScene.airTraffic?.flights ?? []) out.push({ x: f.root.position.x, z: f.root.position.z, y: f.root.position.y });
+    for (const f of this.flightScene.airTraffic?.flights ?? []) if (f.root.visible) out.push({ x: f.root.position.x, z: f.root.position.z, y: f.root.position.y });
     for (const p of this.atc?.ops?.planes ?? []) if (p.root) out.push({ x: p.pos.x, z: p.pos.z, y: p.pos.y });
     return out;
   }

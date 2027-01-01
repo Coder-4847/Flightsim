@@ -5,6 +5,12 @@ Flight Sim is a browser 3D flight simulator: Three.js 0.186 + Vite 8, plain Java
 
 **X-43A removed (2026-12-31, user request):** aircraft `x43`, its model, its speed run `s7` and everything only it used (booster, separation, inlet cowl, control-room displays) are gone. Saves that own it get its price back (`RETIRED` in `progress/saves.js`). Do not re-add it. Older notes below may still count 25 aircraft.
 
+**Other aircraft fly properly (2027-01-01, version 1.8.1):** the user saw traffic "drop out of the sky and float up". Cause: `traffic/airTraffic.js` moved aircraft in straight lines between airport centre points (also jumbos onto grass strips), and the tower's arrivals snapped down 8 m at the threshold.
+- `traffic/motion.js` (pure maths, runs in Node): `planFlight` builds one continuous track per flight (take-off roll, rotation, climb, turns of flyable radius, 3 degree final, flare, landing roll) with height and speed per point, checked against terrain; also taxi paths with rounded corners, pushback, line-up. Both traffic systems use it.
+- `traffic/airTraffic.js` (setting "Other aircraft"): runway to runway, long enough runways only, taxi to a free stand, park, push back, leave; go-arounds and holding when the runway is in use (other traffic, tower traffic, player). Some flights leave the map and return. Planning is spread over frames (`#think`). On the ground at airports that are not built they are hidden.
+- `atc/aiTraffic.js` (the tower's traffic) runs the player's airport; `airTraffic` stays away from an airport while `ops` manages it, and each asks the other about runways and stands (`ambient`, `ops`).
+- Check: `node scripts/traffictest.mjs [map]` (no jumps, believable climb and sink, soft touchdowns, terrain clearance on all four maps).
+
 **Low dashboard round (2027-01-01, version 1.8.0):** the user wants the dashboard on at all times, so it must stay low (it was 43% of the height, now 16-20%), span the window edge to edge and touch the bottom. Nothing may be dropped from it.
 - One row in `ui/hud/dashboard.js`: switches, `left` systems, instruments, `right` systems, quadrant; a 30 px strip above holds autopilot, NEXT line and warning lamps. The name plate sits on the tab (click: slim HUD).
 - `fit()` sets the zoom: window height / 900 (x HUD scale), or less when the controls need the width. Screens grow sideways to fill the row and their canvases are resized to match.

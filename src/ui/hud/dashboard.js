@@ -4,22 +4,26 @@ import { h } from '../dom.js';
 import { createConsole } from './console.js';
 import { tip } from './panels.js';
 
-// The dashboard: a realistic instrument panel along the bottom of the screen in every camera view. Every aircraft
-// has its own deck of instruments and colours (aircraft/panels/decks.js). The strip above it holds the
-// autopilot and the warning lamps; below it is the console with the aircraft's own systems (console.js). On the right is the control quadrant: throttle levers (one per engine in per-engine mode), mixture and
-// propeller, flap lever, gear lever and trim wheel; on the left the switches. Everything is
-// operable with the mouse and mirrors the real controls, so keys, controller and mouse all
+// The dashboard: a low instrument panel across the whole bottom edge of the screen in every camera view, small enough
+// (about a fifth of the height) to stay on all the time. Every aircraft has its own deck of instruments and colours
+// (aircraft/panels/decks.js). A thin strip on top holds the autopilot, the NEXT line and the warning lamps. Below it,
+// in one row: switches, the aircraft's own systems (console.js) on both sides of the instruments, and the control
+// quadrant with throttle levers (one per engine in per-engine mode), mixture and propeller, flap lever, gear lever and
+// trim wheel. Everything is operable with the mouse and mirrors the real controls, so keys, controller and mouse all
 // move the same levers.
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ROW = 118; // height of the instruments
+const KNOB = 20; // height of a lever knob
+const FULL_SIZE_AT = 900; // window height at which the panel is drawn at its natural size
 
 /** A vertical lever in a slot: drag the knob, scroll over it, or use the arrow keys when focused. */
-function lever({ label, tone = 'throttle', height = 100, ticks = [], caps = null, scaleLabels = false, zone = null, onInput, tooltip: text, detents = null }) {
+function lever({ label, tone = 'throttle', height = 66, ticks = [], caps = null, scaleLabels = false, zone = null, onInput, tooltip: text, detents = null }) {
   const knob = h('div.d-knob', h('i'), h('i'), h('i'));
   const fill = h('div.d-slot-fill');
   const zoneEl = zone ? h('div.d-slot-zone', { style: `bottom:${zone.from * 100}%;height:${(zone.to - zone.from) * 100}%` }) : null;
   const track = h('div.d-track', { style: `height:${height}px` }, h('div.d-slot'), fill, zoneEl,
-    ...ticks.map((tk) => h('span.d-tick', { style: `bottom:calc(13px + (100% - 26px) * ${tk.v})` }, scaleLabels ? (tk.label ?? '') : '')), knob);
+    ...ticks.map((tk) => h('span.d-tick', { style: `bottom:calc(${KNOB / 2}px + (100% - ${KNOB}px) * ${tk.v})` }, scaleLabels ? (tk.label ?? '') : '')), knob);
   const readout = h('div.d-read', '0');
   const nameEl = h('div.d-name', label);
   const el = h(`div.d-lever.${tone}${scaleLabels ? '.wide' : ''}`, { role: 'slider', tabIndex: -1, 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, caps && h('div.d-cap', caps[0]), track, caps && h('div.d-cap', caps[1]), readout, nameEl);
@@ -28,7 +32,7 @@ function lever({ label, tone = 'throttle', height = 100, ticks = [], caps = null
   let dragging = false;
   const paint = () => {
     const pct = value * 100;
-    knob.style.bottom = `calc(${pct}% - ${value * 26}px)`;
+    knob.style.bottom = `calc(${pct}% - ${value * KNOB}px)`;
     fill.style.height = `${pct}%`;
     el.setAttribute('aria-valuenow', String(Math.round(pct)));
   };
@@ -36,7 +40,7 @@ function lever({ label, tone = 'throttle', height = 100, ticks = [], caps = null
   const fromEvent = (e) => {
     const r = track.getBoundingClientRect();
     const yCss = (e.clientY - r.top) / (r.height / track.offsetHeight); // the HUD can be zoomed
-    return clamp(1 - (yCss - 13) / (track.offsetHeight - 26), 0, 1);
+    return clamp(1 - (yCss - KNOB / 2) / (track.offsetHeight - KNOB), 0, 1);
   };
   const apply = (v) => { value = snap(v); paint(); onInput?.(value); };
   el.addEventListener('pointerdown', (e) => {
@@ -71,13 +75,14 @@ function toggle({ label, onClick, tooltip: text, tone = 'amber', guard = false }
   return { el, set(on, alert = false) { el.classList.toggle('on', !!on); el.classList.toggle('alert', !!alert); } };
 }
 
-function dial(size = 124) {
-  const canvas = h('canvas.d-dial', { width: size * 2, height: size * 2, style: `width:${size}px;height:${size}px` });
-  return { canvas, ctx: canvas.getContext('2d'), size: size * 2 };
+function dial(size) {
+  const px = size * (size < 100 ? 3 : 2); // small dials get more pixels so their figures stay sharp
+  const canvas = h('canvas.d-dial', { width: px, height: px, style: `width:${size}px;height:${size}px` });
+  return { canvas, ctx: canvas.getContext('2d'), size: px };
 }
 
 function screen(w, hh) {
-  const canvas = h('canvas.d-screen', { width: w * 2, height: hh * 2, style: `width:${w}px;height:${hh}px` });
+  const canvas = h('canvas.d-screen', { width: w * 2, height: hh * 2, style: `flex:${w} 0 ${w}px;max-width:${Math.round(w * 1.6)}px;height:${hh}px` });
   return { el: canvas, canvas, ctx: canvas.getContext('2d'), w: w * 2, h: hh * 2 };
 }
 
@@ -90,9 +95,9 @@ export function createDashboard(hud) {
   const quadrant = h('div.d-quadrant');
   const tab = h('button.d-tab', { type: 'button', 'aria-label': 'Switch to the slim HUD', onclick: () => switchStyle() }, '▾');
   const el = h('section.dash', { 'aria-label': 'Instrument panel', hidden: true },
-    h('i.d-screw.tl'), h('i.d-screw.tr'), tab,
-    h('div.d-top', apStrip, annunciators), systems.el,
-    h('div.d-body', h('div.d-bay.left', switches), h('div.d-bay.mid', instruments), h('div.d-bay.right', quadrant)));
+    tab, h('div.d-top', apStrip, systems.guide, annunciators),
+    h('div.d-body', h('div.d-bay.left', switches), systems.left, h('div.d-bay.mid', instruments), systems.right, h('div.d-bay.right', quadrant)));
+  tab.prepend(systems.plate);
   tip(tab, 'Switch to the slim HUD (F10)');
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
@@ -106,6 +111,22 @@ export function createDashboard(hud) {
   const switchStyle = () => hud.settings.set('hudStyle', hud.settings.get('hudStyle') === 'dashboard' ? 'slim' : 'dashboard');
 
   let built = null; let model = null;
+  let fitted = ''; // the window and panel the size was worked out for
+
+  /** The panel always spans the window. Its scale follows the window height, or less if the controls need the width. */
+  function fit() {
+    const scale = Number(hud.root?.style.getPropertyValue('--hud-scale')) || 1;
+    const key = `${window.innerWidth}:${window.innerHeight}:${scale}:${built}`;
+    if (key === fitted) return;
+    fitted = key;
+    el.style.zoom = 1; el.classList.add('measure');
+    const need = el.offsetWidth + 8; // room for rounding
+    el.classList.remove('measure');
+    const zoom = Math.min(scale * clamp(window.innerHeight / FULL_SIZE_AT, 0.5, 1.4), window.innerWidth / need);
+    el.style.zoom = zoom.toFixed(4);
+    // Screens grew to fill the row: give their canvases the matching shape.
+    for (const s of ui.items) if (s.glass) { s.canvas.width = s.w = Math.round(s.canvas.clientWidth * 2); }
+  }
   let ui = null; // handles to the live widgets
 
   const ANN = [
@@ -206,11 +227,11 @@ export function createDashboard(hud) {
     for (const [k, v] of Object.entries({ '--dk-paint': deck.theme.paint, '--dk-dark': deck.theme.dark, '--dk-trim': deck.theme.trim })) el.style.setProperty(k, v);
     instruments.replaceChildren(...deck.items.map((it) => {
       if (it.s) {
-        const x = screen(it.w, 184);
+        const x = screen(it.w, ROW);
         ui.items.push({ ...x, id: it.s, glass: true });
         return x.el;
       }
-      const size = it.d.length > 1 ? 90 : 124;
+      const size = it.d.length > 1 ? ROW / 2 - 2 : ROW;
       return h('div.d-col', it.d.map((id) => { const x = dial(size); ui.items.push({ ...x, w: x.size, h: x.size, id }); return x.canvas; }));
     }));
     systems.build(m, deck.name);
@@ -229,6 +250,8 @@ export function createDashboard(hud) {
     sw('camera', 'VIEW', 'camera_cycle', 'Change camera (C)', { tone: 'cyan' });
     if (nEng > 1 && sys.perEngine) sw('sel', 'ENG', 'engine_cycle', 'Choose which engine the throttle keys move ( ] )', { tone: 'cyan' });
     sw('fire', 'FIRE', 'fire_extinguish', 'Discharge the fire bottle (shut the engine down first)', { tone: 'red', guard: true });
+    // Speedbrake.
+    if (spec.aero.speedbrakeCd > 0) sw('speedbrake', 'SPD BRK', 'speedbrake', 'Speedbrake (X)', { tone: 'amber' });
     // Brake pedal (hold) and parking brake handle.
     const pedal = h('button.d-pedal', { type: 'button' }, 'BRAKES');
     const hold = (on) => { c.uiBrake = on; pedal.classList.toggle('on', on); };
@@ -241,6 +264,8 @@ export function createDashboard(hud) {
     park.addEventListener('click', () => c.perform('parking_brake'));
     tip(park, 'Parking brake (B)');
     ui.park = park;
+    if (switches.children.length % 2) switches.lastChild.classList.add('wide'); // no hole in the two rows
+    switches.style.setProperty('--cols', Math.ceil(switches.children.length / 2));
     switches.append(h('div.d-brakes', pedal, park));
 
     // ---- quadrant (right) ----
@@ -272,7 +297,7 @@ export function createDashboard(hud) {
     // Flap lever with detents.
     const stages = spec.flaps.stages;
     const fl = lever({
-      label: 'FLAPS', tone: 'flaps', height: 100, scaleLabels: true, detents: stages.map((_, i) => 1 - i / Math.max(1, stages.length - 1)),
+      label: 'FLAPS', tone: 'flaps', scaleLabels: true, detents: stages.map((_, i) => 1 - i / Math.max(1, stages.length - 1)),
       ticks: stages.map((st, i) => ({ v: 1 - i / (stages.length - 1), label: st.deg === 0 ? 'UP' : `${st.deg}` })),
       onInput: (v) => c.setFlaps(Math.round((1 - v) * (stages.length - 1))),
       tooltip: 'Flap lever: drag to a detent (F / V). Automatic flaps follow airspeed unless Manual flaps is on.',
@@ -308,14 +333,7 @@ export function createDashboard(hud) {
     ui.trim = { tbar, drum: wheel.firstChild };
     right.append(trim);
 
-    // Speedbrake lever.
-    if (spec.aero.speedbrakeCd > 0) {
-      const sb = toggle({ label: 'SPD BRK', tone: 'amber', tooltip: 'Speedbrake (X)', onClick: () => c.perform('speedbrake') });
-      ui.switches.speedbrake = sb;
-      switches.insertBefore(sb.el, switches.querySelector('.d-brakes'));
-    }
     quadrant.append(right);
-    quadrant.parentElement.classList.toggle('slim', group.children.length < 2);
   }
 
   let flash = 0;
@@ -327,14 +345,14 @@ export function createDashboard(hud) {
     const visible = show && !!m;
     if (el.hidden === visible) el.hidden = !visible;
     if (!visible) return;
-    build();
+    build(); fit();
     flash = (flash + 1) % 8;
     // Half of the instruments are redrawn each frame: 30 pictures a second look the same and cost half.
     half ^= 1;
     ui.items.forEach((s, i) => {
       if (i % 2 !== half) return;
       paintDisplay(s.ctx, s.id, s.w, s.h, t, m, ui.deck);
-      if (s.glass && !t.powered) { s.ctx.fillStyle = 'rgba(4,7,10,0.93)'; s.ctx.fillRect(0, 0, s.w, s.h); s.ctx.fillStyle = COLORS.amber; s.ctx.font = 'bold 30px Arial'; s.ctx.textAlign = 'center'; s.ctx.fillText('NO POWER', s.w / 2, s.h / 2); }
+      if (s.glass && !t.powered) { s.ctx.fillStyle = 'rgba(4,7,10,0.93)'; s.ctx.fillRect(0, 0, s.w, s.h); s.ctx.fillStyle = COLORS.amber; s.ctx.font = 'bold 26px Arial'; s.ctx.textAlign = 'center'; s.ctx.fillText('NO POWER', s.w / 2, s.h / 2); }
     });
     refreshAp();
     if (flash % 4 === 0) systems.update(m);

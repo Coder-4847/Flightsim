@@ -363,9 +363,7 @@ export function createFlightHud({ onReplay, onRestart, onSelect, onMenu, setting
   };
 
   el.setVisible = (visible) => { el.classList.toggle('active', visible); };
-  const fit = () => el.style.setProperty('--dash-fit', String(Math.max(0.5, Math.min(1, window.innerWidth / 1270, window.innerHeight / 920))));
-  fit();
-  window.addEventListener('resize', () => { hud.panels.clamp(); fit(); });
+  window.addEventListener('resize', () => hud.panels.clamp());
   el.hud = hud;
   return el;
 }

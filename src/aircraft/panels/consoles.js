@@ -2,49 +2,55 @@
 // are grouped and what they are called on that type. The dashboard (ui/hud/console.js) builds it.
 //
 //   skin    'metal' (painted steel, bakelite), 'mil' (military black), 'airliner' (soft grey) or 'glass' (touch keys)
-//   groups  [title, [control, ...]]; a control is [feature id, hardware, label?]
+//   left    groups that stand left of the instruments
+//   right   groups that stand right of them, next to the throttles: thrust, braking and anything pulled in a hurry
+//   Both are lists of [title, [control, ...]]; a control is [feature id, hardware, label?]. Two keys in a row are stacked.
 //   hardware: rotary (selector knob) | lever (slot with detents, or free travel) | switch (metal toggle)
 //             guard (switch under a red cover: the first click lifts the cover) | pull (T-handle) | key (lit push-button)
 //             cycles (lamps of a combined-cycle engine, no feature)
 
-const JET = ['BRAKING', [['reverse', 'lever', 'REVERSERS'], ['autobrake', 'key', 'AUTO BRAKE'], ['spoilers', 'key', 'SPOILERS ARM']]];
+const JET = ['BRAKING', [['spoilers', 'key', 'SPOILERS ARM'], ['autobrake', 'key', 'AUTO BRAKE'], ['reverse', 'lever', 'REVERSERS']]];
 const CABIN = ['CABIN', [['belts', 'switch', 'SEAT BELTS']]];
+const ESCAPE = ['ESCAPE', [['eject', 'pull', 'EJECT']]];
 
 export const CONSOLES = {
   // ---- light aircraft and turboprops
-  cessna172: { skin: 'metal', groups: [['EMERGENCY', [['brs', 'pull', 'AIRFRAME CHUTE']]]] },
-  caravan: { skin: 'metal', groups: [['PROPELLER', [['beta', 'lever', 'BETA RANGE']]], ['EMERGENCY', [['brs', 'pull', 'AIRFRAME CHUTE']]]] },
-  kingair: { skin: 'metal', groups: [['PROPELLERS', [['beta', 'lever', 'GROUND FINE']]], CABIN] },
-  turboprop72: { skin: 'airliner', groups: [['PROPELLERS', [['beta', 'lever', 'POWER LEVER REV']]], CABIN] },
+  cessna172: { skin: 'metal', left: [], right: [['EMERGENCY', [['brs', 'pull', 'AIRFRAME CHUTE']]]] },
+  caravan: { skin: 'metal', left: [['EMERGENCY', [['brs', 'pull', 'AIRFRAME CHUTE']]]], right: [['PROPELLER', [['beta', 'lever', 'BETA RANGE']]]] },
+  kingair: { skin: 'metal', left: [CABIN], right: [['PROPELLERS', [['beta', 'lever', 'GROUND FINE']]]] },
+  turboprop72: { skin: 'airliner', left: [CABIN], right: [['PROPELLERS', [['beta', 'lever', 'POWER LEVER REV']]]] },
   // ---- business jets and airliners
-  citation: { skin: 'glass', groups: [['THRUST', [['reverse', 'lever', 'REVERSERS']]], CABIN] },
-  bizjet: { skin: 'glass', groups: [JET, CABIN] },
-  regional: { skin: 'airliner', groups: [JET, CABIN] },
-  narrowbody: { skin: 'airliner', groups: [['AUTO BRK', [['autobrake', 'key', 'MED']]], ['THRUST', [['reverse', 'lever', 'REVERSE']]], ['SPEEDBRAKE', [['spoilers', 'lever', 'GND SPLR ARM']]], ['SIGNS', [['belts', 'switch', 'SEAT BELTS']]]] },
-  widebody: { skin: 'airliner', groups: [['AUTOBRAKE', [['autobrake', 'switch', 'RTO / LAND']]], ['SPEEDBRAKE', [['spoilers', 'lever', 'ARMED']]], ['THRUST', [['reverse', 'lever', 'REVERSERS']]], CABIN] },
-  jumbo: { skin: 'airliner', groups: [['FOUR ENGINES', [['reverse', 'lever', 'REVERSE 1-4']]], ['LANDING', [['spoilers', 'lever', 'SPEEDBRAKE ARM'], ['autobrake', 'switch', 'AUTOBRAKE']]], CABIN] },
+  citation: { skin: 'glass', left: [CABIN], right: [['THRUST', [['reverse', 'lever', 'REVERSERS']]]] },
+  bizjet: { skin: 'glass', left: [CABIN], right: [JET] },
+  regional: { skin: 'airliner', left: [CABIN], right: [JET] },
+  narrowbody: { skin: 'airliner', left: [['SIGNS', [['belts', 'switch', 'SEAT BELTS']]], ['AUTO BRK', [['autobrake', 'key', 'MED']]]], right: [['SPEEDBRAKE', [['spoilers', 'lever', 'GND SPLR ARM']]], ['THRUST', [['reverse', 'lever', 'REVERSE']]]] },
+  widebody: { skin: 'airliner', left: [CABIN, ['AUTOBRAKE', [['autobrake', 'switch', 'RTO / LAND']]]], right: [['SPEEDBRAKE', [['spoilers', 'lever', 'ARMED']]], ['THRUST', [['reverse', 'lever', 'REVERSERS']]]] },
+  jumbo: { skin: 'airliner', left: [CABIN], right: [['LANDING', [['autobrake', 'switch', 'AUTOBRAKE'], ['spoilers', 'lever', 'SPEEDBRAKE ARM']]], ['FOUR ENGINES', [['reverse', 'lever', 'REVERSE 1-4']]]] },
   // ---- trainer and fighters
-  trainer: { skin: 'metal', groups: [['DISPLAY', [['smoke', 'switch', 'SMOKE']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  fighter: { skin: 'mil', groups: [['DEFENCE', [['flares', 'key', 'FLARES']]], ['MISC', [['smoke', 'switch', 'SMOKE'], ['nvg', 'switch', 'NIGHT VISION']]], ['LANDING', [['chute', 'pull', 'DRAG CHUTE']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  hornet: { skin: 'mil', groups: [['DEFENCE', [['flares', 'key', 'DISPENSE']]], ['MISC', [['smoke', 'switch', 'SMOKE'], ['nvg', 'switch', 'NVG MODE']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  heavyfighter: { skin: 'metal', groups: [['NOZZLES', [['vector', 'lever', 'THRUST VECTOR']]], ['DEFENCE', [['flares', 'key', 'FLARES']]], ['MISC', [['nvg', 'switch', 'NIGHT VISION']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  tomcat: { skin: 'mil', groups: [['WING SWEEP', [['sweep', 'lever', 'SWEEP HANDLE'], ['sweepAuto', 'key', 'AUTO']]], ['ENGINES', [['reheat', 'switch', 'AFTERBURNER']]], ['DEFENCE', [['flares', 'key', 'FLARES']]], ['MISC', [['smoke', 'switch', 'SMOKE'], ['nvg', 'switch', 'NIGHT VISION']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  raptor: { skin: 'mil', groups: [['NOZZLES', [['vector', 'lever', 'THRUST VECTOR'], ['reheat', 'switch', 'AFTERBURNER']]], ['SIGNATURE', [['stealth', 'key', 'EMCON'], ['bay', 'lever', 'WEAPON BAYS']]], ['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'switch', 'NIGHT VISION']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  lightning: { skin: 'glass', groups: [['VERTICAL LANDING', [['stovl', 'lever', 'LIFT FAN'], ['hover', 'key', 'HOVER HOLD']]], ['SIGNATURE', [['stealth', 'key', 'EMCON'], ['bay', 'key', 'WEAPON BAY']]], ['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
+  trainer: { skin: 'metal', left: [['DISPLAY', [['smoke', 'switch', 'SMOKE']]]], right: [ESCAPE] },
+  fighter: { skin: 'mil', left: [['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]], ['DISPLAY', [['smoke', 'switch', 'SMOKE']]]], right: [['LANDING', [['chute', 'pull', 'DRAG CHUTE']]], ESCAPE] },
+  hornet: { skin: 'mil', left: [['DEFENCE', [['flares', 'key', 'DISPENSE'], ['nvg', 'key', 'NVG MODE']]]], right: [['DISPLAY', [['smoke', 'switch', 'SMOKE']]], ESCAPE] },
+  heavyfighter: { skin: 'metal', left: [['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]]], right: [['NOZZLES', [['vector', 'lever', 'THRUST VECTOR']]], ESCAPE] },
+  tomcat: { skin: 'mil', left: [['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]], ['DISPLAY', [['smoke', 'switch', 'SMOKE']]]], right: [['WING SWEEP', [['sweep', 'lever', 'SWEEP HANDLE'], ['sweepAuto', 'key', 'AUTO']]], ['ENGINES', [['reheat', 'switch', 'AFTERBURNER']]], ESCAPE] },
+  raptor: { skin: 'mil', left: [['SIGNATURE', [['stealth', 'key', 'EMCON'], ['bay', 'lever', 'WEAPON BAYS']]], ['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]]], right: [['NOZZLES', [['vector', 'lever', 'THRUST VECTOR'], ['reheat', 'switch', 'AFTERBURNER']]], ESCAPE] },
+  lightning: { skin: 'glass', left: [['SIGNATURE', [['stealth', 'key', 'EMCON'], ['bay', 'key', 'WEAPON BAY']]], ['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]]], right: [['VERTICAL LANDING', [['hover', 'key', 'HOVER HOLD'], ['stovl', 'lever', 'LIFT FAN']]], ESCAPE] },
   // ---- special aircraft
-  spirit: { skin: 'mil', groups: [['PENETRATION', [['stealth', 'guard', 'PEN MODE'], ['bay', 'lever', 'BOMB BAY']]], ['LANDING', [['reverse', 'lever', 'REVERSERS'], ['autobrake', 'switch', 'AUTOBRAKE'], ['spoilers', 'switch', 'DRAG RUDDERS']]], ['MISC', [['nvg', 'switch', 'NIGHT VISION']]]] },
-  osprey: { skin: 'mil', groups: [['NACELLES', [['nacelle', 'lever', 'NACELLE ANGLE'], ['autoNacelle', 'key', 'AUTO CONVERT']]], ['HOVER', [['hover', 'key', 'HOVER HOLD']]], ['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'switch', 'NIGHT VISION']]]] },
-  concorde: { skin: 'metal', groups: [['VISOR AND NOSE', [['nose', 'lever', 'NOSE']]], ['REHEAT', [['reheat', 'switch', 'REHEAT 1-4']]], ['FUEL TRANSFER', [['fuelTrim', 'lever', 'CG TRIM']]], ['LANDING', [['reverse', 'lever', 'REVERSE'], ['autobrake', 'switch', 'AUTOBRAKE']]], CABIN] },
-  blackbird: { skin: 'mil', groups: [['INLET SPIKES', [['spike', 'lever', 'SPIKE POSITION'], ['inletAuto', 'switch', 'AUTO INLET'], ['restart', 'key', 'RESTART']]], ['ENGINES', [['reheat', 'switch', 'AFTERBURNER']]], ['LANDING', [['chute', 'pull', 'DRAG CHUTE']]], ['MISC', [['nvg', 'switch', 'NIGHT VISION']]]] },
-  x15: { skin: 'metal', groups: [['ROCKET ENGINE', [['rocket', 'guard', 'IGNITION']]], ['BALLISTIC CONTROL', [['rcs', 'switch', 'REACTION JETS']]], ['LANDING', [['ventral', 'pull', 'JETTISON FIN']]], ['ESCAPE', [['eject', 'pull', 'EJECT']]]] },
-  shuttle: { skin: 'metal', groups: [['MAIN ENGINES', [['rocket', 'guard', 'MAIN ENGINES']]], ['ORBIT', [['oms', 'guard', 'OMS BURN'], ['rcs', 'switch', 'RCS JETS']]], ['PAYLOAD', [['payload', 'lever', 'BAY DOORS']]], ['LANDING', [['chute', 'pull', 'DRAG CHUTE'], ['autobrake', 'switch', 'AUTOBRAKE']]]] },
-  nightfall: { skin: 'glass', groups: [['COMBINED-CYCLE ENGINE', [['cycle', 'rotary', 'ENGINE MODE'], [null, 'cycles'], ['reheat', 'switch', 'AFTERBURNER']]], ['HEAT', [['cooling', 'switch', 'SKIN COOLING'], ['shield', 'lever', 'HEAT SHIELD']]], ['HIGH ALTITUDE', [['rcs', 'switch', 'REACTION JETS']]], ['MISC', [['stealth', 'key', 'STEALTH'], ['chute', 'pull', 'DRAG CHUTE']]]] },
+  spirit: { skin: 'mil', left: [['PENETRATION', [['stealth', 'guard', 'PEN MODE'], ['bay', 'lever', 'BOMB BAY']]], ['LIGHTING', [['nvg', 'switch', 'NIGHT VISION']]]], right: [['LANDING', [['autobrake', 'key', 'AUTOBRAKE'], ['spoilers', 'key', 'DRAG RUDDERS'], ['reverse', 'lever', 'REVERSERS']]]] },
+  osprey: { skin: 'mil', left: [['DEFENCE', [['flares', 'key', 'FLARES'], ['nvg', 'key', 'NIGHT VISION']]]], right: [['NACELLES', [['autoNacelle', 'key', 'AUTO CONVERT'], ['hover', 'key', 'HOVER HOLD'], ['nacelle', 'lever', 'NACELLE ANGLE']]]] },
+  concorde: { skin: 'metal', left: [CABIN, ['NOSE AND FUEL', [['nose', 'lever', 'NOSE'], ['fuelTrim', 'lever', 'CG TRIM']]]], right: [['LANDING', [['autobrake', 'switch', 'AUTOBRAKE'], ['reverse', 'lever', 'REVERSE']]], ['REHEAT', [['reheat', 'switch', 'REHEAT 1-4']]]] },
+  blackbird: { skin: 'mil', left: [['LIGHTING', [['nvg', 'switch', 'NIGHT VISION']]], ['LANDING', [['chute', 'pull', 'DRAG CHUTE']]]], right: [['INLET SPIKES', [['inletAuto', 'key', 'AUTO INLET'], ['restart', 'key', 'RESTART'], ['spike', 'lever', 'SPIKE POSITION']]], ['ENGINES', [['reheat', 'switch', 'AFTERBURNER']]]] },
+  x15: { skin: 'metal', left: [['BALLISTIC', [['rcs', 'switch', 'REACTION JETS']]], ['LANDING', [['ventral', 'pull', 'JETTISON FIN']]]], right: [['ROCKET ENGINE', [['rocket', 'guard', 'IGNITION']]], ESCAPE] },
+  shuttle: { skin: 'metal', left: [['PAYLOAD', [['payload', 'lever', 'BAY DOORS']]], ['ORBIT', [['rcs', 'switch', 'RCS JETS'], ['oms', 'guard', 'OMS BURN']]]], right: [['LANDING', [['autobrake', 'switch', 'AUTOBRAKE'], ['chute', 'pull', 'DRAG CHUTE']]], ['MAIN ENGINES', [['rocket', 'guard', 'MAIN ENGINES']]]] },
+  nightfall: { skin: 'glass', left: [['HEAT', [['cooling', 'switch', 'SKIN COOLING'], ['shield', 'lever', 'HEAT SHIELD']]], ['HIGH ALTITUDE', [['rcs', 'key', 'REACTION JETS'], ['stealth', 'key', 'STEALTH']]], ['LANDING', [['chute', 'pull', 'DRAG CHUTE']]]], right: [['COMBINED-CYCLE ENGINE', [['cycle', 'rotary', 'ENGINE MODE'], [null, 'cycles'], ['reheat', 'switch', 'AFTERBURNER']]]] },
 };
+
+/** Every group of a console, left to right. */
+export const groupsOf = (c) => [...c.left, ...c.right];
 
 /** The console of an aircraft. Anything its data lists that the layout forgot still gets a switch. */
 export function consoleOf(spec) {
-  const c = CONSOLES[spec.id] ?? { skin: 'mil', groups: [] };
-  const have = new Set(c.groups.flatMap(([, list]) => list.map(([id]) => id)));
+  const c = CONSOLES[spec.id] ?? { skin: 'mil', left: [], right: [] };
+  const have = new Set(groupsOf(c).flatMap(([, list]) => list.map(([id]) => id)));
   const rest = (spec.features ?? []).filter((id) => !have.has(id));
-  return rest.length ? { ...c, groups: [...c.groups, ['SYSTEMS', rest.map((id) => [id, 'key'])]] } : c;
+  return rest.length ? { ...c, left: [...c.left, ['SYSTEMS', rest.map((id) => [id, 'key'])]] } : c;
 }

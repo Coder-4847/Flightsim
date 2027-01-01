@@ -1,5 +1,5 @@
 import {
-  COLORS, airspeedDial, altimeterDial, arc, attitudeDial, bezel, engineDisplay, fuelDisplay, headingDial, hud, led, mfdMap, needle, pfd, scale, simpleGauge, title, turnCoordinator, vsiDial,
+  COLORS, airspeedDial, altimeterDial, arc, attitudeDial, engineDisplay, fuelDisplay, headingDial, hud, led, mfdMap, needle, pfd, simpleGauge, turnCoordinator, vsiDial,
 } from './instruments.js';
 import { isa } from '../../flight/atmosphere.js';
 
@@ -63,11 +63,7 @@ const dials = {
   cg: dial((ctx, x, y, r, t, m) => {
     // Concorde's centre-of-gravity indicator: the needle must stay between the two bugs, which move aft with Mach.
     const sp = m.special; const need = smooth(0.95, 1.3, t.mach); const v = 53 + 6 * (sp.pos.fuelTrim ?? 0);
-    const ang = (u) => 40 + ((u - 50) / 12) * 280;
-    bezel(ctx, x, y, r); arc(ctx, x, y, r * 0.86, 5, ang(53 + 6 * need - 1.6), ang(53 + 6 * need + 1.6), COLORS.green);
-    scale(ctx, x, y, r, { min: 50, max: 62, a0: 40, a1: 320, major: 2, minor: 1, font: `bold ${Math.round(r * 0.15)}px Arial` });
-    title(ctx, 'CG', x, y - r * 0.35, r * 0.16); title(ctx, '% C0', x, y + r * 0.42, r * 0.12);
-    needle(ctx, x, y, r * 0.78, ang(v), { width: 3 });
+    simpleGauge(ctx, x, y, r, { label: 'CG', unit: '% C0', value: v, min: 50, max: 62, major: 2, bands: [{ from: 53 + 6 * need - 1.6, to: 53 + 6 * need + 1.6, color: COLORS.green }] });
   }),
   temp: gauge((t, m) => { const max = Math.ceil((m.spec.limits.tmax ?? 200) * 1.2 / 100); return { label: m.spec.id === 'concorde' ? 'NOSE TEMP' : 'SKIN', unit: '°C x100', value: t.skinC / 100, min: 0, max, major: steps(max, 5), bands: [{ from: (m.spec.limits.tmax ?? 200) / 100, to: max, color: COLORS.red }], format: (v) => +v.toFixed(1) }; }),
   qbar: gauge((t) => ({ label: 'DYN PRESS', unit: 'psf x100', value: t.qbar * 0.0208854 / 100, min: 0, max: 24, major: 4, bands: [{ from: 16, to: 24, color: COLORS.red }] })),

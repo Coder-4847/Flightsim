@@ -5,8 +5,9 @@ import { h } from '../dom.js';
 import { tip } from './panels.js';
 
 // The systems console of the dashboard: one piece of hardware per special system, laid out for each aircraft in
-// aircraft/panels/consoles.js, with a line above it that says what to do next (flight/procedures.js) and lights up
-// the control it means.
+// aircraft/panels/consoles.js. The dashboard places its parts: `left` and `right` stand on either side of the
+// instruments, `guide` says what to do next (flight/procedures.js) and lights up the control it means, `plate` is the
+// name plate.
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const CAPS = {
@@ -33,8 +34,8 @@ function stateText(sp, id) {
 }
 
 export function createConsole(hud) {
-  const plate = h('span.k-plate'); const say = h('span.k-say'); const guide = h('div.k-guide', { role: 'status' }, plate, h('b', 'NEXT'), say);
-  const board = h('div.k-board'); const el = h('div.k-console', { role: 'group', 'aria-label': 'Aircraft systems' }, guide, board);
+  const plate = h('span.k-plate'); const say = h('span.k-say'); const guide = h('div.k-guide', { role: 'status' }, h('b', 'NEXT'), say);
+  const side = (name) => h('div.k-console', { role: 'group', 'aria-label': `Aircraft systems, ${name}` }); const left = side('left'); const right = side('right');
   let parts = [];
 
   const press = (node, run) => { node.addEventListener('pointerdown', (e) => e.preventDefault()); node.addEventListener('click', run); return node; };
@@ -107,9 +108,15 @@ export function createConsole(hud) {
     return box;
   }
 
+  /** Lit keys are low enough to stand two high: neighbours are paired. */
+  const stacked = (list) => list.reduce((out, it) => { const prev = out.at(-1); if (it[1] === 'key' && prev?.length === 1 && prev[0][1] === 'key') prev.push(it); else out.push([it]); return out; }, []);
+
   function build(m, deckName) {
-    const spec = consoleOf(m.spec); const keys = hud.controls.featureKeys(m); parts = []; el.dataset.skin = spec.skin; plate.textContent = `${m.spec.name} · ${deckName}`;
-    board.replaceChildren(...spec.groups.map(([title, list]) => h('fieldset.k-group', h('legend', title), list.map((it) => control(m, keys, it))))); board.hidden = !spec.groups.length;
+    const spec = consoleOf(m.spec); const keys = hud.controls.featureKeys(m); parts = []; plate.textContent = `${m.spec.name} · ${deckName}`;
+    for (const [node, groups] of [[left, spec.left], [right, spec.right]]) {
+      node.dataset.skin = spec.skin; node.hidden = !groups.length;
+      node.replaceChildren(...groups.map(([title, list]) => h('fieldset.k-group', h('legend', title), stacked(list).map((it) => (it.length > 1 ? h('div.k-stack', it.map((c) => control(m, keys, c))) : control(m, keys, it[0]))))));
+    }
   }
 
   function update(m) {
@@ -117,5 +124,5 @@ export function createConsole(hud) {
     for (const p of parts) p.update(next?.id);
   }
 
-  return { el, build, update };
+  return { left, right, guide, plate, build, update };
 }

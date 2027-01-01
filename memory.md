@@ -5,6 +5,12 @@ Flight Sim is a browser 3D flight simulator: Three.js 0.186 + Vite 8, plain Java
 
 **X-43A removed (2026-12-31, user request):** aircraft `x43`, its model, its speed run `s7` and everything only it used (booster, separation, inlet cowl, control-room displays) are gone. Saves that own it get its price back (`RETIRED` in `progress/saves.js`). Do not re-add it. Older notes below may still count 25 aircraft.
 
+**Low dashboard round (2027-01-01, version 1.8.0):** the user wants the dashboard on at all times, so it must stay low (it was 43% of the height, now 16-20%), span the window edge to edge and touch the bottom. Nothing may be dropped from it.
+- One row in `ui/hud/dashboard.js`: switches, `left` systems, instruments, `right` systems, quadrant; a 30 px strip above holds autopilot, NEXT line and warning lamps. The name plate sits on the tab (click: slim HUD).
+- `fit()` sets the zoom: window height / 900 (x HUD scale), or less when the controls need the width. Screens grow sideways to fill the row and their canvases are resized to match.
+- `consoles.js` has `left` and `right` groups (was `groups`); two `key` controls in a row are stacked. `decks.js` is one row: `d('x')` full-size dial, `d('a','b')` two small stacked ones, which only work for `simpleGauge` types (they show name and value instead of figures).
+- Check a layout change on all 24 aircraft and at several window sizes, also with per-engine throttles and fuel management on (wider quadrant).
+
 **Consoles and protection round (2026-12-31, version 1.7.0):**
 - `aircraft/panels/consoles.js` lays out one systems console per aircraft (skin, groups, hardware type, label); `ui/hud/console.js` builds the widgets; styles in `src/console.css`. A new feature id must be added there too (`guidetest.mjs` checks).
 - `flight/procedures.js` `nextStep(model)` is the NEXT line: what to do now and which control to light up. Dashboard and slim HUD both show it.

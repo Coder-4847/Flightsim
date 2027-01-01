@@ -45,7 +45,7 @@ export function scale(ctx, cx, cy, r, o) {
     const [x0, y0] = polar(cx, cy, r * (1 - len), angle(v));
     const [x1, y1] = polar(cx, cy, r * 0.97, angle(v));
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    if (i % labelEvery === 0) {
+    if (labelEvery !== Infinity && i % labelEvery === 0) {
       const [tx, ty] = polar(cx, cy, r * (1 - len - 0.17), angle(v));
       ctx.fillText(String(label(v)), tx, ty);
     }
@@ -191,6 +191,17 @@ export function turnCoordinator(ctx, cx, cy, r, t) {
 export function simpleGauge(ctx, cx, cy, r, { label, unit, value, min, max, major, bands = [], format = (v) => v, labelEvery = 1, a0 = 40, a1 = 320 }) {
   bezel(ctx, cx, cy, r);
   const ang = (v) => a0 + ((v - min) / (max - min)) * (a1 - a0);
+  if (r < 90) { // a small stacked dial: figures round the edge would be unreadable, so it shows its name and the value
+    for (const b of bands) arc(ctx, cx, cy, r * 0.84, 9, ang(b.from), ang(b.to), b.color);
+    scale(ctx, cx, cy, r, { min, max, a0, a1, major, labelEvery: Infinity });
+    needle(ctx, cx, cy, r * 0.74, ang(Math.max(min, Math.min(max, value))), { width: 5, tail: 0.1 });
+    const shown = value * Number(unit.match(/x(\d+)/)?.[1] ?? 1);
+    for (const [s, y, size, color] of [[label, -0.4, 0.27, COLORS.cyan], [Math.abs(shown) < 20 ? shown.toFixed(1) : Math.round(shown), 0.46, 0.33, COLORS.white]]) {
+      ctx.font = `bold ${Math.round(r * size)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6; ctx.strokeStyle = '#0b0d10'; ctx.strokeText(s, cx, cy + r * y, r * 1.1); ctx.fillStyle = color; ctx.fillText(s, cx, cy + r * y, r * 1.1);
+    }
+    return;
+  }
   for (const b of bands) arc(ctx, cx, cy, r * 0.86, 5, ang(b.from), ang(b.to), b.color);
   scale(ctx, cx, cy, r, { min, max, a0, a1, major, minor: major / 2, labelEvery, label: format, font: `bold ${Math.round(r * 0.15)}px Arial` });
   title(ctx, label, cx, cy - r * 0.35, Math.max(9, r * 0.14)); title(ctx, unit, cx, cy + r * 0.42, Math.max(8, r * 0.12));
@@ -389,30 +400,25 @@ export function mfdMap(ctx, w, h, t, model) {
 }
 
 /** Engine display for glass cockpits: N1 bars per engine, fuel flow, fuel quantity. */
-export function engineDisplay(ctx, w, h, t, spec) {
+export function engineDisplay(ctx, w, h, t) {
   ctx.fillStyle = '#04070a'; ctx.fillRect(0, 0, w, h);
-  const n = t.engines.length;
-  ctx.textBaseline = 'middle';
+  const n = t.engines.length; const u = h / 236; // laid out for the low screens of the dashboard
+  const say = (s, x, y, size, color, bold = true) => { ctx.fillStyle = color; ctx.font = `${bold ? 'bold ' : ''}${Math.round(size * u)}px Arial`; ctx.fillText(s, x, y * u); };
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   t.engines.forEach((e, i) => {
     const cx = w * ((i + 0.5) / n);
-    ctx.fillStyle = COLORS.dim; ctx.font = 'bold 16px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(n > 1 ? `ENG ${i + 1}` : 'ENGINE', cx, 22);
+    say(n > 1 ? `ENG ${i + 1}` : 'ENGINE', cx, 18, 16, COLORS.dim);
     // N1 vertical bar.
-    const bw = 34; const bh = h * 0.46; const by = 44;
+    const bw = 34 * u; const bh = 96 * u; const by = 34 * u;
     ctx.fillStyle = '#10161c'; ctx.fillRect(cx - bw / 2, by, bw, bh);
     const fill = Math.min(1, e.n1 / 100);
     ctx.fillStyle = e.n1 > 98 ? COLORS.red : COLORS.green;
     ctx.fillRect(cx - bw / 2, by + bh * (1 - fill), bw, bh * fill);
-    ctx.strokeStyle = '#2b3037'; ctx.strokeRect(cx - bw / 2 + 0.5, by + 0.5, bw - 1, bh - 1);
-    ctx.fillStyle = COLORS.white; ctx.font = 'bold 22px Arial';
-    ctx.fillText(e.n1.toFixed(1), cx, by + bh + 22);
-    ctx.fillStyle = COLORS.dim; ctx.font = '13px Arial';
-    ctx.fillText('N1 %', cx, by + bh + 42);
-    ctx.fillStyle = COLORS.white; ctx.font = '15px Arial';
-    ctx.fillText(`FF ${(e.fuelFlow * 3600).toFixed(0)} kg/h`, cx, h - 22);
+    ctx.strokeStyle = '#2b3037'; ctx.lineWidth = 1; ctx.strokeRect(cx - bw / 2 + 0.5, by + 0.5, bw - 1, bh - 1);
+    say(`${e.n1.toFixed(1)}%`, cx, 148, 22, COLORS.white);
+    say(`FF ${(e.fuelFlow * 3600).toFixed(0)} kg/h`, cx, 176, 16, COLORS.white, false);
   });
-  ctx.fillStyle = COLORS.cyan; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'left';
-  ctx.fillText(`FUEL ${Math.round(t.fuel)} kg`, 12, h - 8 - 40);
+  say(`FUEL ${Math.round(t.fuel).toLocaleString('en-US')} kg`, w / 2, 211, 19, COLORS.cyan);
 }
 
 /** Head-up display symbology (green on transparent). */
@@ -420,34 +426,31 @@ export function engineDisplay(ctx, w, h, t, spec) {
  * Fuel / weight page: one bar per tank (or left/right wing for single-tank aircraft), total, gross
  * weight and the centre of gravity as % of the mean aerodynamic chord.
  */
-export function fuelDisplay(ctx, w, h, t, spec) {
+export function fuelDisplay(ctx, w, h, t) {
   ctx.fillStyle = '#04070a'; ctx.fillRect(0, 0, w, h);
+  const u = h / 236; // laid out for the low screens of the dashboard: bars on the left, figures on the right
+  const say = (s, x, y, size, color) => { ctx.fillStyle = color; ctx.font = `bold ${Math.round(size * u)}px Arial`; ctx.fillText(s, x, y * u); };
   ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-  ctx.fillStyle = COLORS.cyan; ctx.font = 'bold 18px Arial';
-  ctx.fillText('FUEL', w / 2, 20);
+  say('FUEL', w / 2, 20, 18, COLORS.cyan);
   const tanks = t.tanks?.length
     ? t.tanks.map((k) => ({ name: k.name, content: k.content, capacity: k.capacity }))
     : [{ name: 'L', content: t.fuel / 2, capacity: t.fuelCapacity / 2 }, { name: 'R', content: t.fuel / 2, capacity: t.fuelCapacity / 2 }];
-  const n = tanks.length;
-  const bw = Math.min(46, (w - 24) / n - 10);
-  const by = 48; const bh = h * 0.42;
+  const n = tanks.length; const area = w * 0.5;
+  const bw = Math.min(40 * u, area / n - 8); const by = 42 * u; const bh = 130 * u;
   tanks.forEach((k, i) => {
-    const cx = (w * (i + 0.5)) / n;
+    const cx = w * 0.03 + (area * (i + 0.5)) / n;
     ctx.fillStyle = '#10161c'; ctx.fillRect(cx - bw / 2, by, bw, bh);
     const fill = k.capacity ? Math.min(1, k.content / k.capacity) : 0;
     ctx.fillStyle = fill < 0.08 ? COLORS.amber : COLORS.green;
     ctx.fillRect(cx - bw / 2, by + bh * (1 - fill), bw, bh * fill);
-    ctx.strokeStyle = '#2b3037'; ctx.strokeRect(cx - bw / 2 + 0.5, by + 0.5, bw - 1, bh - 1);
-    ctx.fillStyle = COLORS.white; ctx.font = 'bold 14px Arial';
-    ctx.fillText(k.name, cx, by + bh + 16);
-    ctx.fillStyle = COLORS.dim; ctx.font = '12px Arial';
-    ctx.fillText(`${Math.round(k.content / 100) / 10}t`, cx, by + bh + 32);
+    ctx.strokeStyle = '#2b3037'; ctx.lineWidth = 1; ctx.strokeRect(cx - bw / 2 + 0.5, by + 0.5, bw - 1, bh - 1);
+    say(k.name, cx, 188, 16, COLORS.white);
+    say(`${(k.content / 1000).toFixed(1)}t`, cx, 210, 15, COLORS.dim);
   });
-  ctx.fillStyle = COLORS.white; ctx.font = 'bold 17px Arial'; ctx.textAlign = 'left';
-  ctx.fillText(`TOTAL  ${(t.fuel / 1000).toFixed(1)} t`, 14, h - 56);
-  ctx.fillText(`GW     ${(t.mass / 1000).toFixed(1)} t`, 14, h - 34);
-  ctx.fillStyle = COLORS.cyan;
-  ctx.fillText(`CG ${(t.cg * 100).toFixed(1)} % MAC`, 14, h - 12);
+  ctx.textAlign = 'right';
+  [['TOTAL', `${(t.fuel / 1000).toFixed(1)} t`], ['WEIGHT', `${(t.mass / 1000).toFixed(1)} t`], ['CG % MAC', (t.cg * 100).toFixed(1)]].forEach(([name, v], i) => {
+    say(name, w * 0.96, 54 + i * 58, 14, COLORS.dim); say(v, w * 0.96, 76 + i * 58, 21, i === 2 ? COLORS.cyan : COLORS.white);
+  });
 }
 
 export function hud(ctx, w, h, t) {

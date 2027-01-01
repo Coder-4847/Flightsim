@@ -74,6 +74,14 @@ export class LandingGear {
     this.staticCompression = 0.4 * travel;
   }
 
+  /** As new: nothing broken, hot, turning or loaded. */
+  reset() {
+    this.steerAngle = 0; this.weightOnWheels = false; this.wasOnGround = false; this.airTime = 1; this.rateScale = 1;
+    this.touchdown = this.strike = null; this.strikeLoad = 0;
+    for (const w of this.wheels) Object.assign(w, { compression: 0, load: 0, spin: 0, onGround: false, gone: false, burst: false, wear: 0, slip: 0, aloft: 1 });
+    for (const s of this.strikes) s.load = s.was = s.held = 0; // `held`: how long it has been scraping
+  }
+
   setLever(down) {
     if (!this.retractable) return;
     // Squat switch: the gear cannot be raised while weight is on the wheels.

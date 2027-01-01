@@ -21,7 +21,7 @@ export class DamageModel {
   }
 
   reset() {
-    this.lost = new Set(); this.tyres = [0, 0, 0]; this.hull = 0; this.worn = 0; this.bent = 0; this.fire = 0; this.burning = false; this.trauma = 0; this.stopped = 0; this.warned = {}; this.flap = { L: 0, R: 0 }; this.over = 0; this.sliding = 0; this.cd = 0; this.roll = 0; this.cause = null; this.rand = mulberry(this.seed ?? Math.floor(Math.random() * 1e9)); // tests set a fixed seed
+    this.scrape = 0; this.lost = new Set(); this.tyres = [0, 0, 0]; this.hull = 0; this.worn = 0; this.bent = 0; this.fire = 0; this.burning = false; this.trauma = 0; this.stopped = 0; this.warned = {}; this.flap = { L: 0, R: 0 }; this.over = 0; this.sliding = 0; this.cd = 0; this.roll = 0; this.cause = null; this.rand = mulberry(this.seed ?? Math.floor(Math.random() * 1e9)); // tests set a fixed seed
     for (const w of this.model.gear.wheels) { w.gone = false; w.burst = false; w.wear = 0; w.aloft = 1; } for (const s of this.model.gear.strikes) s.was = 0;
   }
 

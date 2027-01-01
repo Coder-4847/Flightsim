@@ -6,7 +6,9 @@ Live build: https://coder-4847.github.io/Flightsim/
 
 Project status, decisions and the file map live in [`memory.md`](memory.md).
 
-Version 1.8.1. New in this version: other aircraft now fly properly from runway to runway: a real take-off run and climb, banked turns, a steady approach with a flare, a landing roll, then taxiing to a stand and leaving again later.
+Version 1.8.2. New in this version: restarting a flight gives you back an aircraft as good as new, whatever broke before, with the fences, the other traffic and the time of day back as they were.
+
+From 1.8.1: other aircraft now fly properly from runway to runway: a real take-off run and climb, banked turns, a steady approach with a flare, a landing roll, then taxiing to a stand and leaving again later.
 
 From 1.8.0: the dashboard is now one low panel across the whole bottom edge of the screen (under a fifth of its height, half of what it was), rearranged for each of the 24 aircraft with every switch, lever and gauge still on it.
 
@@ -27,6 +29,7 @@ node scripts/damagetest.mjs      # landing gear, belly landings, crashes: what b
 node foundry/bake.mjs jumbo     # rebuild one aircraft model into public/airframes
 node scripts/modetest.mjs       # economy, saves, aircraft upgrades, missions, VIP, seeded emergencies and full mode flows
 node scripts/eventtest.mjs race  # a test pilot completes every race (also: landing, speed, school; add an id for one)
+node scripts/restarttest.mjs    # wreck every aircraft, restart, and compare it with a new one
 node scripts/traffictest.mjs    # other aircraft: smooth flights, landings on runways, terrain clearance (or pass a map)
 node scripts/tuningtest.mjs     # every aircraft stock vs fully upgraded (take-off, climb, top speed, roll, brakes)
 ```

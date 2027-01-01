@@ -12,6 +12,12 @@ export class Engine {
   constructor(spec, position) {
     this.spec = spec;
     this.position = position; // body frame {x, y, z}, metres from the CG
+    this.reset();
+  }
+
+  /** As new: healthy and idling. */
+  reset() {
+    const { spec } = this;
     this.spool = spec.idle ?? 0.1; // 0..1 core speed, lags the throttle
     this.thrust = 0; // N along the body +X axis
     this.fuelFlow = 0; // kg/s

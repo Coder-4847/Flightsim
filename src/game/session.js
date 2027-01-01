@@ -196,8 +196,14 @@ export class FlightSession {
     if (course && this.view) this.courseView = new CourseView(this.flightScene.scene, course, this.view);
   }
 
+  /** Fly again from the start, with everything as it was: the aircraft, the fences, the other traffic, the time of day. */
   restart() {
-    if (this.model) this.place(this.startMode);
+    if (!this.model) return;
+    const scene = this.flightScene;
+    scene.airports?.reset();
+    scene.airTraffic?.reset();
+    if (this.options?.hour != null) scene.env.setHour(this.options.hour);
+    this.place(this.startMode);
   }
 
   cycleCamera() {
@@ -216,7 +222,8 @@ export class FlightSession {
   }
 
   endCrash() {
-    this.crashFx?.clear(); // also puts broken-off parts back on
+    this.crashFx?.clear();
+    this.view?.restore(); // every broken-off part goes back on, also after damage the aircraft survived
     this.cameras.endCrash();
   }
 

@@ -25,6 +25,8 @@ export class AircraftSystems {
     this.generators = Array(this.engineCount).fill(true); // generator healthy
     this.electricalFault = false; // total generator loss
     this.powered = true;
+    this.busGenerators = true;
+    this.hydPressure = 1;
     this.hydLost = false;
     this.flapStuck = false;
     this.gearStuck = false; // retract/extend mechanism will not move without emergency extension

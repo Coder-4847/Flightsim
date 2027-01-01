@@ -236,6 +236,9 @@ export class AirportManager {
     this.nightLevel = night;
   }
 
+  /** Mend the fences for a new flight. */
+  reset() { for (const g of this.built.values()) g.userData.fence?.reset(); }
+
   /**
    * Fixed-step collision of the player's aircraft with the perimeter fences. Fences break and the aircraft is slowed a
    * little by what it hits; it is never destroyed by them.

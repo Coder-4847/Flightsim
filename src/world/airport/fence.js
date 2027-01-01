@@ -163,6 +163,15 @@ export class FenceField {
     this.bayMesh = new THREE.InstancedMesh(this.bayGeo, mats.fence, Math.max(1, nb));
     this.postMesh = new THREE.InstancedMesh(this.postGeo, mats.steel, Math.max(1, np));
     for (const m of [this.bayMesh, this.postMesh]) { m.frustumCulled = false; m.name = 'fence'; }
+    this.#stand();
+    this.root = new THREE.Group();
+    this.root.add(this.bayMesh, this.postMesh);
+    parent.add(this.root);
+    this.dirty = false;
+  }
+
+  /** Put every bay and post upright in its place. */
+  #stand() {
     for (const edge of this.edges) {
       const yaw = Math.atan2(-edge.dz, edge.dx); // three.js rotation.y: local +X onto the fence direction
       _q.setFromAxisAngle(_Y, yaw);
@@ -180,10 +189,15 @@ export class FenceField {
     }
     this.bayMesh.instanceMatrix.needsUpdate = true;
     this.postMesh.instanceMatrix.needsUpdate = true;
-    this.root = new THREE.Group();
-    this.root.add(this.bayMesh, this.postMesh);
-    parent.add(this.root);
-    this.dirty = false;
+  }
+
+  /** Mend everything that was knocked down. */
+  reset() {
+    if (!this.broken && !this.debris.length && !this.edges.some((e) => e.posts.some((p) => p.state))) return;
+    for (const d of this.debris) this.#retire(d);
+    this.debris.length = 0; this.broken = 0;
+    for (const e of this.edges) { for (const b of e.bays) b.alive = true; for (const p of e.posts) p.state = 0; }
+    this.#stand();
   }
 
   /**

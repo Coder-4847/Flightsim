@@ -23,6 +23,7 @@ export class FlightControlSystem {
   /** `trim` seeds the fly-by-wire integrator so a trimmed start stays trimmed. */
   reset(pitch = 0, trim = 0) {
     this.pitchTarget = pitch;
+    this.out.elevator = this.out.aileron = this.out.rudder = 0;
     this.integrator = this.spec.fcs?.type === 'fbw' ? trim : 0;
   }
 

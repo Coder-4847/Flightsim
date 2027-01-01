@@ -26,7 +26,7 @@ export class CrashFx {
 
   /** A 'damage' event from the damage model. */
   damage(e, view, model) {
-    if (this.active || !view.loaded) return; const vel = model.vel; const root = view.root;
+    if (this.active || !view.loaded) return; this.view = view; const vel = model.vel; const root = view.root;
     if (e.shed || e.part === 'gear') { for (let i = 0; i < 7; i++) { const g = new THREE.Mesh(this.panelGeo, this.panelMat); g.scale.setScalar(0.4 + Math.random() * 0.9); g.position.set(rnd(this.spec(view) * 0.3), -0.4, rnd(2.5)).applyQuaternion(root.quaternion).add(root.position); this.root.add(g); this.pieces.push({ g, e: new THREE.Vector3(0.5, 0.1, 0.4), r: 0.6, name: 'panel', v: vel.clone().multiplyScalar(0.9).add(new THREE.Vector3(rnd(6), rnd(6), rnd(6))), w: new THREE.Vector3(rnd(12), rnd(12), rnd(12)), burn: 0, hot: 0, vt: 22, rest: false, hits: 0, emit: 0, t: 0 }); } return; }
     if (e.part?.startsWith('tyre')) { this.#at(view, model.gear.wheels[Number(e.part[4])].pos); for (let i = 0; i < 8; i++) this.fire.add(_p, _v.set(vel.x * 0.5 + rnd(5), 1 + Math.random() * 3, vel.z * 0.5 + rnd(5)), { life: 1.6, s0: 0.6, s1: 4, dark: 0.7, alpha: 0.7 }); return; }
     if (!/^(gear|eng|enga|engb|wing|flap|tail|nose)\./.test(`${e.part}.`) || /^engine/.test(e.part)) return;

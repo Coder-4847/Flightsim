@@ -76,10 +76,7 @@ export class FlightModel {
     this._fuel = 0;
     this.fuel = spec.mass.fuelStart;
     this.damage = { overspeed: 0, overG: 0, landing: 0, scrape: 0 };
-    this.air = {
-      tas: 0, ias: 0, mach: 0, sigma: 1, rho: 1.225, qbar: 0, alpha: 0, beta: 0, cl: 0, cd: 0,
-      separation: 0, nz: 1, alphaStall: 0.28,
-    };
+    this.air = {};
     this.nzPeak = 1;
     this.rates = { p: 0, q: 0, r: 0 };
     this.agl = 0;
@@ -187,11 +184,11 @@ export class FlightModel {
     this.nzPeak = 1;
     this.w.set(0, 0, 0);
     this.vel.set(0, 0, 0);
-    this.gear.touchdown = null;
-    this.gear.strike = null;
-    this.gear.wasOnGround = false;
-    this.gear.airTime = 1;
-    this.gear.weightOnWheels = false;
+    this.gear.reset();
+    this.fcs.reset();
+    // The last readings of the previous flight.
+    Object.assign(this.air, { tas: 0, ias: 0, mach: 0, sigma: 1, rho: 1.225, qbar: 0, alpha: 0, beta: 0, cl: 0, cd: 0, separation: 0, nz: 1, alphaStall: 0.28, ge: 0 });
+    this.rates.p = this.rates.q = this.rates.r = 0; this.vs = 0; this.stallWarning = false;
     this.stalled = false;
     this.controls.pitch = this.controls.roll = this.controls.yaw = this.controls.trim = 0;
     this.controls.throttle.fill(0);
@@ -203,7 +200,7 @@ export class FlightModel {
     this.controls.mixture = 1;
     this.controls.prop = 1;
     this.tanks.forEach((t) => { t.pump = true; });
-    this.engines.forEach((e) => { e.failed = false; e.fire = false; e.spool = spec.engines.spec.idle ?? 0.1; });
+    this.engines.forEach((e) => e.reset());
 
     const heading = (init.heading ?? 0) * DEG;
     const mode = init.mode ?? 'runway';

@@ -82,6 +82,7 @@ export class SpecialSystems {
     if (this.has.has('nose') && mode !== 'air') { this.sel.nose = mode === 'final' ? 2 : 1; this.pos.nose = mode === 'final' ? 1 : 0.4; }
     if (this.has.has('fuelTrim')) this.pos.fuelTrim = 0;
     if (this.has.has('nacelle') && mode === 'runway') { this.val.nacelle = this.pos.nacelle = 1; }
+    this.tTick = 0;
     this.mode = 'TURB'; // running cycle of the combined engine
     this.unstart = this.spec.engines.positions.map(() => 0);
     this.unstarts = 0;

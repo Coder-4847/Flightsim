@@ -29,14 +29,20 @@ export class AirTraffic {
     this.model = model;
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.rng = new Rng(map.seed ?? 1234);
-    this.flights = [];
+    this.count = count;
     this.player = null; // { x, y, z } of the player's aircraft
     this.ops = null; // the tower's traffic at the player's airport
     this.wind = { x: 0, z: 0 };
     this.ground = (x, z) => Math.max(map.hf.height(x, z), map.hf.waterLevel(x, z) ?? -Infinity);
+    this.reset();
+  }
+
+  /** Everybody back to where they were when the flight began. */
+  reset() {
+    this.group.clear(); this.flights = []; this.ops = null; this.player = null; this.wind.x = this.wind.z = 0;
+    this.rng = new Rng(this.map.seed ?? 1234);
     const pool = FLEET.flatMap(([id, w]) => Array(w).fill(id));
-    for (let i = 0; i < count; i++) this.flights.push(this.#spawn(this.rng.pick(pool), i));
+    for (let i = 0; i < this.count; i++) this.flights.push(this.#spawn(this.rng.pick(pool), i));
   }
 
   #spawn(id, n) {
